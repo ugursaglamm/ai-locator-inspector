@@ -75,7 +75,7 @@ How keys are protected:
 ### Choosing a Model
 Pick the model right under the provider dropdown in the popup:
 
-- The list contains recommended models for each provider (defaults: `gemini-2.5-flash`, `gpt-4o-mini`, `claude-opus-5-5`).
+- The list contains recommended models for each provider (defaults: `gemini-3.5-flash-lite`, `gpt-4o-mini`, `claude-opus-5-5`).
 - Click **↻** to load every model available to your API key directly from the provider.
 - Choose **Custom model…** to type any model ID and press Enter.
 

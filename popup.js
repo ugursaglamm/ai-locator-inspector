@@ -7,9 +7,7 @@ const KEY_INPUTS = { GEMINI_API_KEY: 'geminiKey', OPENAI_API_KEY: 'openaiKey', C
 // "Refresh" can load the full list available to the user's key.
 const BUILTIN_MODELS = {
   gemini: [
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' }
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' }
   ],
   openai: [
     { id: 'gpt-4o-mini', label: 'GPT-4o mini' },

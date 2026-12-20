@@ -5,7 +5,7 @@
 
 // Default model per provider. The user can pick another one in the popup.
 const DEFAULT_MODELS = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
   openai: 'gpt-4o-mini',
   claude: 'claude-opus-5-5'
 };
