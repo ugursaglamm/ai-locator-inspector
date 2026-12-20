@@ -196,6 +196,63 @@
     .error-message.show {
       display: block;
     }
+    .model-row {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      margin-top: -8px;
+    }
+    .model-row .api-select {
+      flex: 1;
+      min-width: 0;
+    }
+    .icon-btn {
+      height: 42px;
+      width: 42px;
+      flex: none;
+      border: 1.5px solid #e0e4ea;
+      border-radius: 10px;
+      background: white;
+      color: #23272f;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+    .icon-btn:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+    body.dark .icon-btn {
+      background: #23272f;
+      color: #f3f6fa;
+      border-color: #23272f;
+    }
+    .custom-model {
+      display: none;
+      width: 100%;
+      box-sizing: border-box;
+      margin: -8px 0 18px;
+      padding: 10px;
+      border: 1.5px solid #e0e4ea;
+      border-radius: 10px;
+      background: white;
+      color: #23272f;
+      font-family: monospace;
+    }
+    body.dark .custom-model {
+      background: #23272f;
+      color: #f3f6fa;
+      border-color: #2f3540;
+    }
+    .model-status {
+      width: 100%;
+      margin: -12px 0 14px;
+      font-size: 0.8rem;
+      color: #6c7a89;
+      min-height: 0;
+    }
+    .model-status:empty {
+      display: none;
+    }
     .key-hint {
       display: none;
       width: 100%;
@@ -288,6 +345,12 @@
       <option value="openai">OpenAI ChatGPT</option>
       <option value="claude">Anthropic Claude</option>
     </select>
+    <div class="model-row">
+      <select id="modelSelect" class="api-select" title="Model"></select>
+      <button id="refreshModels" class="icon-btn" title="Load the models available to your API key">&#x21bb;</button>
+    </div>
+    <input id="customModel" class="custom-model" type="text" autocomplete="off" spellcheck="false" placeholder="Model ID, then press Enter">
+    <div id="modelStatus" class="model-status"></div>
     <div id="keyHint" class="key-hint">Add an API key for the selected provider in <b>API Settings</b> below.</div>
     <button id="startInspection" class="modern-btn">Start Element Selection</button>
     <div id="result">

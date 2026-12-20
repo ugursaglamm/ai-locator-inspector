@@ -67,9 +67,16 @@ Keys are stored only in your browser's extension storage (`chrome.storage.local`
 
 > ⚠️ Never commit API keys to the repository.
 
-Models used by default (can be changed at the top of `background.js`): `gemini-2.5-flash`, `gpt-4o-mini` and `claude-opus-5-5`.
+### Choosing a Model
+Pick the model right under the provider dropdown in the popup:
 
-Claude requests use server-side fallback (`fallbacks: "default"`): if a safety classifier declines a request, it is retried automatically on the fallback model Anthropic recommends.
+- The list contains recommended models for each provider (defaults: `gemini-2.5-flash`, `gpt-4o-mini`, `claude-opus-5-5`).
+- Click **↻** to load every model available to your API key directly from the provider.
+- Choose **Custom model…** to type any model ID and press Enter.
+
+The choice is saved per provider.
+
+For the built-in Claude models (except Haiku), requests use server-side fallback (`fallbacks: "default"`): if a safety classifier declines a request, it is retried automatically on the fallback model Anthropic recommends.
 
 ## 📖 Usage
 

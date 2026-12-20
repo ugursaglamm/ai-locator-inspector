@@ -3,9 +3,24 @@
 // chrome.storage.local (private to the extension). They are never bundled
 // with the source code.
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
-const OPENAI_MODEL = 'gpt-4o-mini';
-const CLAUDE_MODEL = 'claude-opus-5-5';
+// Default model per provider. The user can pick another one in the popup.
+const DEFAULT_MODELS = {
+  gemini: 'gemini-2.5-flash',
+  openai: 'gpt-4o-mini',
+  claude: 'claude-opus-5-5'
+};
+
+// Request options for Claude models this extension knows. Models not listed
+// here (e.g. typed in as a custom model) get a minimal request so that older
+// models which reject these parameters keep working.
+const CLAUDE_MODEL_OPTIONS = {
+  'claude-fable-5-1': { effort: 'medium', fallbacks: true },
+  'claude-opus-5-5': { effort: 'medium', fallbacks: true },
+  'claude-sonnet-5-5': { effort: 'medium', fallbacks: true },
+  'claude-haiku-5-5': { effort: 'medium', fallbacks: false } // no server-side fallback for Haiku 5.5
+};
+
+const MODEL_ID_PATTERN = /^[A-Za-z0-9._:\/-]{1,100}$/;
 const ANTHROPIC_VERSION = '2026-10-21';
 const DEFAULT_API_PROVIDER = 'gemini';
 const PROVIDERS = ['gemini', 'openai', 'claude'];
@@ -13,12 +28,15 @@ const PROVIDERS = ['gemini', 'openai', 'claude'];
 const MAX_TEXT_LENGTH = 500;
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_API_KEY', 'apiProvider']);
+  const stored = await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_API_KEY', 'apiProvider', 'models']);
+  const provider = PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : DEFAULT_API_PROVIDER;
+  const chosen = stored.models && typeof stored.models[provider] === 'string' ? stored.models[provider].trim() : '';
   return {
+    model: MODEL_ID_PATTERN.test(chosen) ? chosen : DEFAULT_MODELS[provider],
     geminiKey: (stored.GEMINI_API_KEY || '').trim(),
     openaiKey: (stored.OPENAI_API_KEY || '').trim(),
     claudeKey: (stored.CLAUDE_API_KEY || '').trim(),
-    provider: PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : DEFAULT_API_PROVIDER
+    provider
   };
 }
 
@@ -27,28 +45,39 @@ async function getSettings() {
  * there is no bundled SDK). The user's own key is used, hence the
  * direct-browser-access header that Anthropic requires for browser origins.
  */
-async function callClaude(apiKey, prompt, json) {
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'anthropic-beta': 'server-side-fallback-2026-07-01',
-      'anthropic-dangerous-direct-browser-access': 'true'
-    },
-    body: JSON.stringify({
-      model: CLAUDE_MODEL,
-      max_tokens: 16000,
-      output_config: { effort: 'medium' },
+function claudeHeaders(apiKey) {
+  return {
+    'Content-Type': 'application/json',
+    'x-api-key': apiKey,
+    'anthropic-version': ANTHROPIC_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+}
+
+async function callClaude(apiKey, model, prompt, json) {
+  const options = CLAUDE_MODEL_OPTIONS[model];
+  const headers = claudeHeaders(apiKey);
+  const body = {
+    model,
+    max_tokens: 16000,
+    system: json
+      ? 'You generate locators for HTML elements. Always answer with valid JSON only.'
+      : 'You are an expert web test automation engineer.',
+    messages: [{ role: 'user', content: prompt }]
+  };
+  if (options) {
+    body.output_config = { effort: options.effort };
+    if (options.fallbacks) {
       // If a safety classifier declines the request, retry it server-side on
       // the fallback model Anthropic recommends for that refusal category.
-      fallbacks: 'default',
-      system: json
-        ? 'You generate locators for HTML elements. Always answer with valid JSON only.'
-        : 'You are an expert web test automation engineer.',
-      messages: [{ role: 'user', content: prompt }]
-    })
+      headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+      body.fallbacks = 'default';
+    }
+  }
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body)
   });
   const data = await parseJsonResponse(response, 'Claude');
 
@@ -78,13 +107,13 @@ function truncate(value, max = MAX_TEXT_LENGTH) {
  * @param {{ json?: boolean }} options
  */
 async function callLLM(prompt, { json = false } = {}) {
-  const { geminiKey, openaiKey, claudeKey, provider } = await getSettings();
+  const { geminiKey, openaiKey, claudeKey, provider, model } = await getSettings();
 
   if (provider === 'claude') {
     if (!claudeKey) {
       throw new Error('Claude API key is not set. Open the extension popup and add it under "API Settings".');
     }
-    return callClaude(claudeKey, prompt, json);
+    return callClaude(claudeKey, model, prompt, json);
   }
 
   if (provider === 'openai') {
@@ -92,7 +121,7 @@ async function callLLM(prompt, { json = false } = {}) {
       throw new Error('OpenAI API key is not set. Open the extension popup and add it under "API Settings".');
     }
     const body = {
-      model: OPENAI_MODEL,
+      model,
       messages: [
         {
           role: 'system',
@@ -101,8 +130,7 @@ async function callLLM(prompt, { json = false } = {}) {
             : 'You are an expert web test automation engineer.'
         },
         { role: 'user', content: prompt }
-      ],
-      temperature: 0.2
+      ]
     };
     if (json) body.response_format = { type: 'json_object' };
 
@@ -127,7 +155,7 @@ async function callLLM(prompt, { json = false } = {}) {
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: 'POST',
       headers: {
@@ -194,6 +222,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }),
     askAI: () => askAI(request.request, request.pageInfo).then(result => ({ result })),
     generateTestCase: () => generateTestCase(request.framework, request.elementInfo).then(result => ({ result })),
+    listModels: () => listModels(request.provider).then(models => ({ models })),
     getLastLocator: () => chrome.storage.session.get('lastLocator').then(r => ({ locatorObj: r.lastLocator || null }))
   };
 
@@ -208,6 +237,43 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
   return true; // keep the message channel open for the async response
 });
+
+/**
+ * Fetches the text-generation models available to the user's key, so the
+ * popup can offer an up-to-date list.
+ */
+async function listModels(provider) {
+  if (!PROVIDERS.includes(provider)) throw new Error('Unknown provider: ' + provider);
+  const settings = await getSettings();
+  const key = { gemini: settings.geminiKey, openai: settings.openaiKey, claude: settings.claudeKey }[provider];
+  if (!key) throw new Error('Save an API key for this provider first.');
+
+  if (provider === 'claude') {
+    const response = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: claudeHeaders(key) });
+    const data = await parseJsonResponse(response, 'Claude');
+    return (data.data || []).map(m => ({ id: m.id, label: m.display_name || m.id }));
+  }
+
+  if (provider === 'openai') {
+    const response = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+    const data = await parseJsonResponse(response, 'OpenAI');
+    return (data.data || [])
+      .map(m => m.id)
+      .filter(id => /^(gpt-|o\d|chatgpt-)/.test(id))
+      .filter(id => !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id))
+      .sort()
+      .map(id => ({ id, label: id }));
+  }
+
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+    headers: { 'x-goog-api-key': key }
+  });
+  const data = await parseJsonResponse(response, 'Gemini');
+  return (data.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => ({ id: String(m.name || '').replace(/^models\//, ''), label: m.displayName || m.name }))
+    .filter(m => m.id && /gemini/i.test(m.id));
+}
 
 async function generateLocator(elementInfo) {
   if (!elementInfo) throw new Error('No element information received.');
