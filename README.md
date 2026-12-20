@@ -1,9 +1,15 @@
-# 🤖 AI Locator Inspector
+<p align="center">
+  <img src="docs/icon/icon.svg" width="112" height="112" alt="AI Locator Inspector logo">
+</p>
 
-[![Chrome Extension](https://img.shields.io/badge/Chrome-Extension_(Manifest_V3)-blue)](#-installation)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-yellow)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![Tests](https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml/badge.svg)](https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml)
+<h1 align="center">AI Locator Inspector</h1>
+
+<p align="center">
+  <a href="#-installation"><img src="https://img.shields.io/badge/Chrome-Extension_(Manifest_V3)-blue" alt="Chrome Extension (Manifest V3)"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6+-yellow" alt="JavaScript"></a>
+  <a href="https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml"><img src="https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+</p>
 
 > **Advanced element locator generator with AI assistance for test automation**
 
