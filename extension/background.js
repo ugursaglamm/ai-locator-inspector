@@ -7,7 +7,7 @@
 const DEFAULT_MODELS = {
   gemini: 'gemini-3.5-flash-lite',
   openai: 'gpt-4o-mini',
-  claude: 'claude-opus-5-5'
+  claude: 'claude-haiku-5-5' // fast and low-cost; larger models can be picked in the popup
 };
 
 // Request options for Claude models this extension knows. Models not listed
@@ -227,6 +227,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     askAI: () => askAI(request.request, request.pageInfo).then(result => ({ result })),
     generateTestCase: () => generateTestCase(request.framework, request.elementInfo).then(result => ({ result })),
     listModels: () => listModels(request.provider).then(models => ({ models })),
+    // Content scripts in different frames of the same tab talk to each other through here.
+    broadcastToTab: () => relayToTab(sender, request.message),
+    sendToTopFrame: () => relayToTab(sender, request.message, 0),
     getLastLocator: () => chrome.storage.session.get('lastLocator').then(r => ({ locatorObj: r.lastLocator || null }))
   };
 
@@ -241,6 +244,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
   return true; // keep the message channel open for the async response
 });
+
+// Messages a content script may relay to the other frames of its own tab.
+const RELAYABLE_ACTIONS = ['startElementSelection', 'stopElementSelection', 'showLocatorPanel', 'showStatus', 'showError'];
+
+async function relayToTab(sender, message, frameId) {
+  const tabId = sender.tab && sender.tab.id;
+  if (tabId == null) throw new Error('Relay is only available to content scripts.');
+  if (!message || !RELAYABLE_ACTIONS.includes(message.action)) throw new Error('Message type not allowed.');
+  try {
+    if (frameId === undefined) await chrome.tabs.sendMessage(tabId, message);
+    else await chrome.tabs.sendMessage(tabId, message, { frameId });
+  } catch (e) {
+    // The receivers do not send a response; that is not an error.
+  }
+  return { ok: true };
+}
 
 /**
  * Fetches the text-generation models available to the user's key, so the
@@ -419,11 +438,21 @@ async function generateTestCase(framework, elementInfo) {
   const primaryLocator =
     [locators.id, locators.css, locators.xpath, locators.class].find(isUsable) || '';
 
+  const frames = Array.isArray(elementInfo.frames)
+    ? elementInfo.frames.filter(f => typeof f === 'string' && f).map(f => truncate(f, 300))
+    : [];
+  const frameLines = frames.map((f, i) => `- Frame ${i + 1} XPath: ${f}`).join('\n');
+  const frameInstructions = frames.length
+    ? `\nThe element is inside ${frames.length > 1 ? 'nested iframes' : 'an iframe'}. ` +
+      `Switch into ${frames.length > 1 ? 'these frames in order (outermost first)' : 'this frame'} ` +
+      `before locating the element, and switch back afterwards:\n${frameLines}`
+    : '';
+
   const prompt = `Create a ${framework} test for this element.
 Framework guidance: ${instructions}
 
 Element: ${elementType} with text "${elementText}"
-Primary Locator: ${primaryLocator}
+Primary Locator: ${primaryLocator}${frameInstructions}
 Available Locators:
 ${isUsable(locators.id) ? `- ID: ${locators.id}` : ''}
 ${isUsable(locators.class) ? `- Class: ${locators.class}` : ''}

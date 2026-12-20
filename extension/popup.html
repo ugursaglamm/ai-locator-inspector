@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <title>AI Locator Inspector</title>
   <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
     body {
       width: 340px;
       min-height: 220px;
@@ -121,7 +124,8 @@
       font-family: 'Fira Mono', 'Consolas', monospace;
       margin: 0 0 10px 0;
       width: 100%;
-      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
       transition: background 0.2s, color 0.2s;
     }
     body.dark .locator-pre {
@@ -253,6 +257,25 @@
     .model-status:empty {
       display: none;
     }
+    .frame-notice {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      border-radius: 10px;
+      background: #e3f2fd;
+      color: #0d47a1;
+      font-size: 0.88rem;
+    }
+    body.dark .frame-notice {
+      background: #172a3d;
+      color: #90caf9;
+    }
+    .frame-notice .save-btn {
+      display: block;
+      margin-top: 8px;
+      padding: 6px 14px;
+    }
     .key-hint {
       display: none;
       width: 100%;
@@ -380,6 +403,10 @@
     <input id="customModel" class="custom-model" type="text" autocomplete="off" spellcheck="false" placeholder="Model ID, then press Enter">
     <div id="modelStatus" class="model-status"></div>
     <div id="keyHint" class="key-hint">Add an API key for the selected provider in <b>API Settings</b> below.</div>
+    <div id="frameNotice" class="frame-notice" style="display:none;">
+      <span id="frameNoticeText"></span>
+      <button id="allowFrames" class="save-btn">Allow frames</button>
+    </div>
     <button id="startInspection" class="modern-btn">Start Element Selection</button>
     <div id="result">
       <span class="placeholder">Click the button to select an element...</span>
@@ -409,6 +436,7 @@
       <p class="settings-note">With a password, keys are stored encrypted (AES-256) and you unlock them once per browser session. Without one, they stay in memory only and are removed when the browser closes. Keys are sent only to the provider you select.</p>
     </details>
   </div>
+  <script src="key-vault.js"></script>
   <script src="popup.js"></script>
 </body>
 </html> 

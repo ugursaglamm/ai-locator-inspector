@@ -1,0 +1,16 @@
+{
+  "name": "ai-locator-inspector",
+  "version": "1.5.0",
+  "private": true,
+  "description": "AI-powered Chrome extension that generates reliable locators and test code for test automation",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

@@ -3,10 +3,17 @@
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Extension_(Manifest_V3)-blue)](#-installation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-yellow)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
+[![Tests](https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml/badge.svg)](https://github.com/ugursaglamm/ai-locator-inspector/actions/workflows/test.yml)
 
 > **Advanced element locator generator with AI assistance for test automation**
 
 An intelligent Chrome extension that helps QA engineers and automation developers generate reliable locators (XPath, CSS Selector, etc.) for web elements with the power of artificial intelligence.
+
+## 📸 Screenshots
+
+| Locator panel on a page | Extension popup |
+|---|---|
+| ![Locator panel showing unique XPath, CSS and other locators with match counts](docs/screenshots/locator-panel.png) | ![Popup with provider and model selection](docs/screenshots/popup.png) |
 
 ## 🌟 Features
 
@@ -29,7 +36,9 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 - **WebDriverIO** (JavaScript)
 
 ### 🔧 Advanced Features
-- **Shadow DOM Support**: Handles Shadow DOM elements seamlessly
+- **iframe Support**: Select elements inside iframes; the panel shows the frame locator to switch into first
+- **Shadow DOM Support**: Generates host-based paths for elements inside open shadow roots
+- **Isolated UI**: The panel lives in a closed Shadow DOM, so page styles can't break it and page scripts can't read it
 - **Match Count**: Shows how many elements on the page each locator matches
 - **Test Code Download**: Copy or download generated test code
 - **Copy History**: Keeps the last 10 copied locators
@@ -48,7 +57,7 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 
 3. Enable "Developer mode" in the top-right corner
 
-4. Click "Load unpacked" and select the project directory
+4. Click "Load unpacked" and select the **`extension`** folder inside the project
 
 5. The extension will appear in your Chrome toolbar
 
@@ -74,13 +83,13 @@ How keys are protected:
 ### Choosing a Model
 Pick the model right under the provider dropdown in the popup:
 
-- The list contains recommended models for each provider (defaults: `gemini-3.5-flash-lite`, `gpt-4o-mini`, `claude-opus-5-5`).
+- The list contains recommended models for each provider (defaults: `gemini-3.5-flash-lite`, `gpt-4o-mini`, `claude-haiku-5-5`). The defaults are fast, low-cost models; pick a larger one (e.g. Claude Sonnet 5.5 / Opus 5.5) if you need better test code.
 - Click **↻** to load every model available to your API key directly from the provider.
 - Choose **Custom model…** to type any model ID and press Enter.
 
 The choice is saved per provider.
 
-For the built-in Claude models (except Haiku), requests use server-side fallback (`fallbacks: "default"`): if a safety classifier declines a request, it is retried automatically on the fallback model Anthropic recommends.
+For Claude Sonnet, Opus and Fable, requests use server-side fallback (`fallbacks: "default"`): if a safety classifier declines a request, it is retried automatically on the fallback model Anthropic recommends.
 
 ## 📖 Usage
 
@@ -90,6 +99,11 @@ For the built-in Claude models (except Haiku), requests use server-side fallback
 3. **Generate Locators**: Click on the element to generate multiple locator options
 4. **Copy & Use**: Copy the desired locator and use it in your test scripts
 
+### Elements inside iframes
+- **Same-site iframes** work automatically.
+- **Iframes from other sites** (payment widgets, embedded forms, …): the popup shows an **Allow frames** button for that page. It asks Chrome for access to *only those sites*; you can revoke it any time in `chrome://extensions`.
+- The panel shows the iframe's locator. Switch into the frame in your test before using the element locators (generated test code does this for you).
+
 ### AI Assistant
 1. **Ask Questions**: Use the AI chat feature to ask questions about elements
 2. **Get Suggestions**: Receive intelligent recommendations for better locators
@@ -97,10 +111,19 @@ For the built-in Claude models (except Haiku), requests use server-side fallback
 
 ## 🏗️ Architecture
 
+### Project Layout
+```
+extension/   the Chrome extension itself (load this folder in Chrome)
+tests/       unit tests (node --test + jsdom)
+docs/        screenshots
+```
+
 ### Core Components
-- **Content Script** (`content.js`): Handles element selection and DOM interaction (injected only into the tab you inspect)
-- **Background Script** (`background.js`): Manages AI API calls and extension lifecycle
-- **Popup Interface** (`popup.html/js`): User interface for extension controls
+- **Locator Core** (`extension/locator-core.js`): Pure locator logic (XPath/CSS generation, match counting) – no Chrome APIs, unit-tested
+- **Content Script** (`extension/content.js`): Element selection, frame messaging and the in-page panel (closed Shadow DOM); injected only into the tab you inspect
+- **Background Script** (`extension/background.js`): AI provider calls, model listing and message relay between frames
+- **Popup Interface** (`extension/popup.html/js`): Provider/model selection, API key settings, start button
+- **Key Vault** (`extension/key-vault.js`): Password-based encryption of the API keys (Web Crypto)
 
 ### Key Algorithms
 - **Unique XPath Generation**: Algorithm that prioritizes stable attributes
@@ -116,12 +139,17 @@ Contributions and bug reports are welcome – open an issue or a pull request.
 # Clone the repository
 git clone https://github.com/ugursaglamm/ai-locator-inspector.git
 
-# Install dependencies (if any)
 cd ai-locator-inspector
 
+# Run the tests (Node.js 20+; jsdom is only a dev dependency, not part of the extension)
+npm install
+npm test
+
 # Load extension in Chrome for development
-# Navigate to chrome://extensions/, enable Developer mode, and load unpacked
+# Navigate to chrome://extensions/, enable Developer mode, and load unpacked -> select the extension/ folder
 ```
+
+Tests live in `tests/` and run automatically on every push via GitHub Actions. They cover locator generation, the AI provider requests, key encryption, and the panel/popup behaviour (including HTML-escaping of page and AI content).
 
 ### Code Style
 - Use ES6+ features
@@ -142,11 +170,11 @@ cd ai-locator-inspector
 
 ## 🛡️ Privacy & Security
 
-- **On-demand access**: The extension has no access to websites by default. The content script is injected only into the active tab when you click "Start Element Selection" (`activeTab`).
+- **On-demand access**: The extension has no access to websites by default. The content script is injected only into the active tab when you click "Start Element Selection" (`activeTab`). Access to other sites' iframes is requested per site, only when you click **Allow frames**.
 - **What is sent to the AI provider**: Only when you use an AI feature – the selected element's tag, attributes, text (truncated) and XPath; for "Ask AI", your question, the page URL without query string/hash, the title and a short list of buttons/links. Full page HTML is never sent.
 - **API keys**: Encrypted at rest with your password (AES-256-GCM) or kept in memory only; sent only to the selected provider over HTTPS (Gemini key is sent in a header, not in the URL). Malware that is running while your keys are unlocked could still read them, so keep your computer clean and set spending limits.
 - **No telemetry**: The extension does not collect analytics or send data anywhere else.
-- **Safe rendering**: Page content and AI responses are HTML-escaped before being displayed.
+- **Safe rendering**: Page content and AI responses are inserted as text, never as HTML, inside a closed Shadow DOM that the page cannot access.
 
 ## 🚀 Roadmap
 

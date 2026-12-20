@@ -16,9 +16,9 @@ const BUILTIN_MODELS = {
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini' }
   ],
   claude: [
-    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fastest)' },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
     { id: 'claude-fable-5-1', label: 'Claude Fable 5.1 (most capable, slower)' }
   ]
 };
@@ -148,8 +148,71 @@ async function startSelectionInActiveTab() {
   if (!tab || !tab.id || !/^(https?|file):/.test(tab.url || '')) {
     throw new Error('This page cannot be inspected. Open a regular web page (http/https) and try again.');
   }
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  await injectContentScripts(tab.id);
+  // Without a frameId the message reaches every frame that has the content script.
   await chrome.tabs.sendMessage(tab.id, { action: 'startElementSelection' });
+}
+
+const CONTENT_FILES = ['locator-core.js', 'content.js'];
+
+async function injectContentScripts(tabId) {
+  try {
+    // Frames the extension may not access (other sites without permission) are skipped.
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: CONTENT_FILES });
+  } catch (e) {
+    await chrome.scripting.executeScript({ target: { tabId }, files: CONTENT_FILES });
+  }
+}
+
+// Same-site iframes work with activeTab. Iframes from other sites need host
+// permission for their origin, which the user can grant here (optional permission).
+async function findBlockedFrameOrigins(tab) {
+  if (!tab || !tab.id || !/^https?:/.test(tab.url || '')) return [];
+  let sources = [];
+  try {
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => Array.from(document.querySelectorAll('iframe[src], frame[src]')).map(f => f.src)
+    });
+    sources = (injection && injection.result) || [];
+  } catch (e) {
+    return [];
+  }
+  const pageOrigin = new URL(tab.url).origin;
+  const origins = new Set();
+  for (const src of sources) {
+    try {
+      const url = new URL(src);
+      if (/^https?:$/.test(url.protocol) && url.origin !== pageOrigin) origins.add(url.origin);
+    } catch (e) { /* ignore invalid src */ }
+  }
+  const missing = [];
+  for (const origin of origins) {
+    if (!(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) missing.push(origin);
+  }
+  return missing;
+}
+
+async function setupFrameNotice() {
+  const missing = await findBlockedFrameOrigins(await getActiveTab());
+  const notice = $('frameNotice');
+  if (!missing.length) {
+    notice.style.display = 'none';
+    return;
+  }
+  const sites = missing.map(o => new URL(o).host);
+  $('frameNoticeText').textContent = `This page embeds frames from ${sites.length === 1 ? sites[0] : `${sites.length} other sites`}. ` +
+    'Allow access to inspect elements inside them.';
+  notice.title = sites.join(', ');
+  notice.style.display = 'block';
+  $('allowFrames').onclick = () => {
+    // Must be called directly from the click (user gesture).
+    chrome.permissions.request({ origins: missing.map(o => `${o}/*`) })
+      .then(granted => {
+        if (granted) notice.style.display = 'none';
+      })
+      .catch(e => showError(e.message || String(e)));
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -164,47 +227,8 @@ async function startSelectionInActiveTab() {
 //    or content scripts.
 // ---------------------------------------------------------------------------
 const VAULT_KEY = 'keyVault';
-const PBKDF2_ITERATIONS = 600000;
 const MIN_PASSWORD_LENGTH = 8;
-
-function toB64(bytes) {
-  let out = '';
-  bytes.forEach(b => { out += String.fromCharCode(b); });
-  return btoa(out);
-}
-
-function fromB64(text) {
-  return Uint8Array.from(atob(text), c => c.charCodeAt(0));
-}
-
-async function deriveVaultKey(password, salt) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
-
-async function encryptKeys(keys, password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveVaultKey(password, salt);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(keys)));
-  return { v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(new Uint8Array(data)) };
-}
-
-async function decryptKeys(vault, password) {
-  const key = await deriveVaultKey(password, fromB64(vault.salt));
-  try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(vault.iv) }, key, fromB64(vault.data));
-    return JSON.parse(new TextDecoder().decode(plain));
-  } catch (e) {
-    throw new Error('Wrong password.');
-  }
-}
+const { encryptKeys, decryptKeys } = window.KeyVault; // key-vault.js
 
 async function getSessionKeys() {
   const { keys } = await chrome.storage.session.get('keys');
@@ -456,6 +480,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       showError(e.message || String(e));
     }
   });
+
+  setupFrameNotice().catch(() => {});
 
   chrome.runtime.sendMessage({ action: 'getLastLocator' }, response => {
     if (chrome.runtime.lastError) return;
