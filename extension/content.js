@@ -109,7 +109,20 @@ svg { display: block; }
 .badge.dynamic { background: #FF9800; } .badge.shadow { background: #9C27B0; }
 .badge.recommended { background: #4CAF50; } .badge.stable { background: #2196F3; }
 .value { margin: 0; padding: 8px 12px; background: var(--surface); border-radius: 8px; white-space: pre-wrap; word-break: break-all; font-size: 13.5px; }
-.empty { color: var(--danger); }
+.empty { color: var(--danger); margin-bottom: 10px; }
+.section-title { font-size: 11.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 2px 0 10px; }
+.ai-section { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 12px; }
+.ai-status { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.ai-status.error { color: var(--danger); }
+.ai-status.loading::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; border-radius: 50%;
+  border: 2px solid var(--blue); border-right-color: transparent; vertical-align: -1px; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.badge.verified { background: #10B981; } .badge.unverified { background: #6B7280; }
+.count.unknown { color: var(--muted); background: var(--surface); }
+details.rejected { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+details.rejected summary { cursor: pointer; }
+.rejected-item { margin-top: 6px; }
+.rejected-item code { background: var(--surface); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
 
 .popover { position: fixed; bottom: 90px; right: 32px; width: 460px; max-width: calc(100vw - 32px); max-height: 75vh; overflow-y: auto;
   background: var(--bg); color: var(--fg); border-radius: 12px; box-shadow: var(--shadow); padding: 16px; z-index: 1; }
@@ -378,12 +391,17 @@ function dispatchToTop(message) {
   else chrome.runtime.sendMessage({ action: 'sendToTopFrame', message }, () => void chrome.runtime.lastError);
 }
 
+const UI_ACTIONS = ['showLocatorPanel', 'updateAiSuggestions', 'showStatus', 'showError'];
+
 function handleUiMessage(message) {
   switch (message.action) {
     case 'showLocatorPanel':
       if (message.elementInfo) lastSelectedElementInfo = message.elementInfo;
       hideToast();
-      showLocatorPanel(message.locatorObj, { counts: message.counts || null, frame: message.frame || null });
+      showLocatorPanel(message);
+      break;
+    case 'updateAiSuggestions':
+      updateAiSuggestions(message.ai);
       break;
     case 'showStatus':
       showToast(String(message.text || ''), 'info', { persistent: true });
@@ -398,7 +416,7 @@ chrome.runtime.onMessage.addListener(message => {
   if (!message || typeof message.action !== 'string') return;
   if (message.action === 'startElementSelection') startElementSelection();
   else if (message.action === 'stopElementSelection') stopActiveSelection?.();
-  else if (IS_TOP_FRAME && ['showLocatorPanel', 'showStatus', 'showError'].includes(message.action)) handleUiMessage(message);
+  else if (IS_TOP_FRAME && UI_ACTIONS.includes(message.action)) handleUiMessage(message);
 });
 
 // ------------------------------------------------------------- selection
@@ -488,31 +506,57 @@ function describeFrame() {
   };
 }
 
+// Everything that needs the element (generation, verification, match counts) runs
+// in the frame that owns it; the top frame only renders the results.
 async function handleSelectedElement(element) {
   const elementInfo = Core.buildElementInfo(element);
   lastSelectedElementInfo = elementInfo;
-  dispatchToTop({ action: 'showStatus', text: 'Generating locators…' });
 
-  const response = await sendToBackground({ action: 'generateLocator', elementInfo });
-  if (response.error || !response.locatorObj) {
-    dispatchToTop({ action: 'showError', text: response.error || 'Locator could not be generated.' });
-    return;
-  }
-
-  if (IS_TOP_FRAME) {
-    hideToast();
-    showLocatorPanel(response.locatorObj);
-    return;
-  }
-  // Match counts must be computed in the frame that owns the element.
-  const locators = Core.normalizeLocators(response.locatorObj);
+  // 1. Instant locators computed and verified on the page – no AI needed.
+  const localLocators = Core.generateLocalLocators(element);
+  const local = { locators: localLocators, ...Core.verifyLocators(localLocators, element) };
   dispatchToTop({
     action: 'showLocatorPanel',
-    locatorObj: locators,
-    counts: Core.computeMatchCounts(locators, document),
-    frame: describeFrame(),
+    local,
+    ai: { status: 'loading' },
+    frame: IS_TOP_FRAME ? null : describeFrame(),
     elementInfo: { tagName: elementInfo.tagName, text: elementInfo.text }
   });
+  const best = pickRecommended(local);
+  if (best) chrome.runtime.sendMessage({ action: 'setLastLocator', locator: best.value }, () => void chrome.runtime.lastError);
+
+  // 2. AI suggestions, checked against the same element before they are shown.
+  const ai = await requestAiSuggestions(element, elementInfo, Core.locatorValues(localLocators));
+  dispatchToTop({ action: 'updateAiSuggestions', ai });
+}
+
+/**
+ * Asks the AI for locators and keeps only those that really select this element.
+ * If none of its "unique" XPaths pass, the AI gets one more try with the reasons.
+ */
+async function requestAiSuggestions(element, elementInfo, known) {
+  const first = await sendToBackground({ action: 'generateLocator', elementInfo });
+  if (first.error) return { status: first.code === 'NO_KEY' ? 'nokey' : 'error', message: first.error };
+
+  const firstRound = Core.validateAiLocators(first.locatorObj, element, known);
+  const accepted = firstRound.accepted;
+  let rejected = firstRound.rejected;
+  let retried = false;
+
+  if (!accepted.unique && rejected.some(r => r.key === 'unique')) {
+    retried = true;
+    const second = await sendToBackground({ action: 'generateLocator', elementInfo, feedback: rejected });
+    if (!second.error) {
+      const skip = [...known, ...Core.locatorValues(accepted), ...rejected.map(r => r.value)];
+      const again = Core.validateAiLocators(second.locatorObj, element, skip);
+      for (const [key, value] of Object.entries(again.accepted)) {
+        if (key === 'unique') accepted.unique = [...(accepted.unique || []), ...value];
+        else if (!(key in accepted)) accepted[key] = value;
+      }
+      rejected = rejected.concat(again.rejected);
+    }
+  }
+  return { status: 'done', locators: accepted, ...Core.verifyLocators(accepted, element), rejected: rejected.slice(0, 20), retried };
 }
 
 // For a cross-origin frame the top frame finds the <iframe> element itself.
@@ -532,16 +576,19 @@ function resolveFrameChain(frame) {
 
 // ----------------------------------------------------------------- panel
 function countBadge(count) {
+  if (count == null) return h('span', { class: 'count unknown', text: 'not checked', title: 'XPath cannot be checked inside a shadow tree' });
   const kind = count === 1 ? 'ok' : count === 0 ? 'none' : 'warn';
   const text = count === 1 ? '1 match' : `${count} matches`;
   return h('span', { class: `count ${kind}`, text, title: 'Elements matched on the page' });
 }
 
-function locatorBadges(key, value, isRecommended) {
+function locatorBadges(key, value, { recommended = false, status = null, fromAi = false } = {}) {
   const badges = [];
   if (/starts-with|contains|string-length|substring/.test(value)) badges.push(['dynamic', 'DYNAMIC']);
   if (/shadow-root|\/\/shadow|::shadow/.test(value)) badges.push(['shadow', 'SHADOW']);
-  if (isRecommended) badges.push(['recommended', 'RECOMMENDED']);
+  if (recommended) badges.push(['recommended', 'RECOMMENDED']);
+  if (fromAi && status === 'exact') badges.push(['verified', 'VERIFIED']);
+  if (fromAi && status === 'unverifiable') badges.push(['unverified', 'UNVERIFIED']);
   if (key === 'dataTestId' || key === 'ariaLabel') badges.push(['stable', 'STABLE']);
   return h('span', { class: 'badges' }, badges.map(([cls, text]) => h('span', { class: `badge ${cls}`, text })));
 }
@@ -553,14 +600,94 @@ function locatorRow(label, value, count, historyType, badges) {
     h('pre', { class: 'value', text: value }));
 }
 
-function showLocatorPanel(rawLocatorObj, { counts = null, frame = null } = {}) {
-  lastPanelState = { rawLocatorObj, counts, frame };
-  const locators = Core.normalizeLocators(rawLocatorObj);
-  const frameInfo = resolveFrameChain(frame);
-  const countFor = (key, value, index) => {
-    if (counts && key in counts) return Array.isArray(counts[key]) ? counts[key][index] ?? 0 : counts[key];
-    return Core.getMatchCount(key === 'unique' ? 'xpath' : key, value, document);
+// First locator (in recommendation order) that matches exactly the selected element.
+function pickRecommended(section) {
+  if (!section || !section.locators) return null;
+  for (const key of RECOMMENDATION_ORDER) {
+    const value = section.locators[key];
+    const status = section.statuses ? section.statuses[key] : null;
+    if (Array.isArray(value)) {
+      const index = value.findIndex((v, i) => !status || status[i] === 'exact');
+      if (index >= 0) return { key, index, value: value[index] };
+    } else if (value && (!status || status === 'exact')) {
+      return { key, index: 0, value };
+    }
+  }
+  return null;
+}
+
+// Rows for one section (local or AI), in the FORMAT_NAMES order.
+function locatorRows(section, { fromAi = false, recommended = null } = {}) {
+  const rows = [];
+  const locators = section.locators || {};
+  const counts = section.counts || {};
+  const statuses = section.statuses || {};
+  for (const key of Object.keys(FORMAT_NAMES)) {
+    if (!(key in locators)) continue;
+    const values = Array.isArray(locators[key]) ? locators[key] : [locators[key]];
+    values.forEach((value, i) => {
+      const multiple = Array.isArray(locators[key]);
+      const count = multiple ? (counts[key] || [])[i] : counts[key];
+      const status = multiple ? (statuses[key] || [])[i] : statuses[key];
+      const label = multiple ? `${FORMAT_NAMES[key]} ${i + 1}` : FORMAT_NAMES[key];
+      const isRecommended = !!recommended && recommended.key === key && recommended.index === i;
+      rows.push(locatorRow(label, value, count, key, locatorBadges(key, value, { recommended: isRecommended, status, fromAi })));
+    });
+  }
+  return rows;
+}
+
+function renderAiSection(ai) {
+  const section = h('div', { class: 'ai-section' }, h('div', { class: 'section-title', text: 'AI suggestions' }));
+  const status = text => h('div', { class: 'ai-status', text });
+  ai = ai || { status: 'loading' };
+
+  if (ai.status === 'loading') {
+    section.append(h('div', { class: 'ai-status loading', text: 'Asking the AI for more locators…' }));
+  } else if (ai.status === 'nokey') {
+    section.append(status('Add an API key in the extension popup to get AI suggestions. The locators above work without one.'));
+  } else if (ai.status === 'error') {
+    section.append(h('div', { class: 'ai-status error', text: `AI suggestions unavailable: ${ai.message || 'unknown error'}` }));
+  } else {
+    const rows = locatorRows(ai, { fromAi: true });
+    if (rows.length) section.append(...rows);
+    else section.append(status('The AI did not find any other locator that matches this element.'));
+    if (ai.retried) section.append(status('The first answer did not pass verification, so the AI was asked once more with the reasons.'));
+    const rejected = Array.isArray(ai.rejected) ? ai.rejected : [];
+    if (rejected.length) {
+      section.append(h('details', { class: 'rejected' },
+        h('summary', { text: `${rejected.length} AI suggestion${rejected.length === 1 ? ' was' : 's were'} discarded (did not select this element)` }),
+        rejected.map(r => h('div', { class: 'rejected-item' },
+          h('code', { text: r.value }), ` – ${FORMAT_NAMES[r.key] || r.key}: ${r.reason}`))));
+    }
+  }
+  return section;
+}
+
+function updateAiSuggestions(ai) {
+  if (!lastPanelState) return;
+  lastPanelState.ai = ai;
+  q('.ai-section')?.replaceWith(renderAiSection(ai));
+}
+
+// Verified locators for test generation: local ones first, AI ones fill the gaps.
+function combinedLocators() {
+  const local = (lastPanelState && lastPanelState.local.locators) || {};
+  const ai = (lastPanelState && lastPanelState.ai && lastPanelState.ai.locators) || {};
+  const combined = { ...ai, ...local };
+  // A readable unique XPath is better for tests than the absolute /html/body/... path.
+  const unique = [...(local.unique || []), ...(ai.unique || [])];
+  if (unique.length) combined.xpath = unique[0];
+  return combined;
+}
+
+function showLocatorPanel({ local, ai, frame } = {}) {
+  lastPanelState = {
+    local: local || { locators: {}, counts: {}, statuses: {} },
+    ai: ai || { status: 'loading' },
+    frame: resolveFrameChain(frame)
   };
+  const frameInfo = lastPanelState.frame;
 
   q('.panel')?.remove();
   q('.mini')?.remove();
@@ -574,7 +701,7 @@ function showLocatorPanel(rawLocatorObj, { counts = null, frame = null } = {}) {
       iconButton('reselect', 'Select another element', selectAnotherElement, 'accent')),
     h('div', { class: 'toolbar' },
       iconButton('ask', 'Ask AI', openAskAi, 'ask'),
-      iconButton('test', 'Generate test case', () => openTestCase(locators, frameInfo), 'test'),
+      iconButton('test', 'Generate test case', () => openTestCase(combinedLocators, frameInfo), 'test'),
       iconButton('minimize', 'Minimize', minimizePanel),
       iconButton('close', 'Close', () => panel.remove()))
   ));
@@ -595,20 +722,11 @@ function showLocatorPanel(rawLocatorObj, { counts = null, frame = null } = {}) {
     panel.append(note);
   }
 
-  const recommendedKey = RECOMMENDATION_ORDER.find(key => key in locators);
-  let found = false;
-  for (const key of Object.keys(FORMAT_NAMES)) {
-    if (!(key in locators)) continue;
-    found = true;
-    const value = locators[key];
-    if (Array.isArray(value)) {
-      value.forEach((v, i) => panel.append(locatorRow(
-        `${FORMAT_NAMES[key]} ${i + 1}`, v, countFor(key, v, i), key, locatorBadges(key, v, key === recommendedKey && i === 0))));
-    } else {
-      panel.append(locatorRow(FORMAT_NAMES[key], value, countFor(key, value), key, locatorBadges(key, value, key === recommendedKey)));
-    }
-  }
-  if (!found) panel.append(h('div', { class: 'empty', text: 'No locator found or the AI response could not be parsed.' }));
+  const localRows = locatorRows(lastPanelState.local, { recommended: pickRecommended(lastPanelState.local) });
+  panel.append(h('div', { class: 'section-title', text: 'Locators (verified on this page)' }));
+  if (localRows.length) panel.append(...localRows);
+  else panel.append(h('div', { class: 'empty', text: 'No locator could be generated for this element.' }));
+  panel.append(renderAiSection(lastPanelState.ai));
 
   getUi().appendChild(panel);
 }
@@ -665,7 +783,7 @@ function extractCode(text) {
   return String(text).trim();
 }
 
-function openTestCase(locators, frameInfo) {
+function openTestCase(getLocators, frameInfo) {
   togglePopover('test-case', popover => {
     const select = h('select', { 'aria-label': 'Test framework' },
       FRAMEWORKS.map(f => h('option', { value: f.id, text: f.label })));
@@ -684,6 +802,7 @@ function openTestCase(locators, frameInfo) {
       const framework = select.value;
       generateBtn.disabled = true;
       generateBtn.querySelector('.label').textContent = 'Generating…';
+      const locators = getLocators();
       const asString = v => (typeof v === 'string' ? v : '');
       const response = await sendToBackground({
         action: 'generateTestCase',

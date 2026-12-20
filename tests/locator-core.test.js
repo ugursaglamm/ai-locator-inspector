@@ -121,3 +121,103 @@ test('elements in an open shadow root get a host-based path', () => {
   assert.equal(info.shadowDOM.inShadowDOM, true);
   assert.equal(info.xpath, '//*[@id="w"]//shadow-root/div[1]/button[1]');
 });
+
+// ------------------------------------------------------- local generation
+
+const CARDS = '<div id="shop">' +
+  '<div class="card"><h3>Mug</h3><button class="add btn">Add to cart</button></div>' +
+  '<div class="card"><h3>Towel</h3><p><button class="add btn">Add to cart</button></p></div>' +
+  '</div>';
+
+test('every local locator selects the element; unique ones select only it', () => {
+  const doc = dom(CARDS + '<input name="q" aria-label="Search" data-testid="search">');
+  for (const element of [doc.querySelectorAll('button')[1], doc.querySelector('input'), doc.querySelector('h3')]) {
+    const locators = Core.generateLocalLocators(element);
+    const { statuses } = Core.verifyLocators(locators, element);
+    assert.ok(locators.unique && locators.unique.length, 'at least one unique XPath');
+    assert.ok(statuses.unique.every(s => s === 'exact'), JSON.stringify(locators.unique));
+    assert.equal(statuses.css, 'exact');
+    for (const [key, status] of Object.entries(statuses)) {
+      if (key !== 'unique') assert.ok(['exact', 'ambiguous'].includes(status), `${key}: ${status}`);
+    }
+  }
+});
+
+test('repeated cards are anchored on their heading, positional paths go last', () => {
+  const doc = dom(CARDS);
+  const unique = Core.generateLocalLocators(doc.querySelectorAll('button')[1]).unique;
+  assert.equal(unique[0], '//h3[normalize-space()="Towel"]/ancestor::div[1]//button');
+});
+
+test('form fields are anchored on their label', () => {
+  const doc = dom('<form><label for="e">Email</label><input id="e" type="email"><label>Name <input type="text"></label></form>');
+  assert.ok(Core.generateLocalLocators(doc.getElementById('e')).unique
+    .includes('//label[normalize-space()="Email"]/following::input[1]'));
+  assert.equal(Core.generateLocalLocators(doc.querySelectorAll('input')[1]).unique[0], '//label[normalize-space()="Name"]//input');
+});
+
+test('getUniqueCssSelector prefers stable attributes and skips generated ids', () => {
+  const doc = dom('<button id="btn_1700000000123" data-testid="save">Save</button><button>Cancel</button>' +
+    '<section id="main"><ul><li>a</li><li>b</li></ul></section>');
+  assert.equal(Core.getUniqueCssSelector(doc.querySelector('button')), 'button[data-testid="save"]');
+  const li = doc.querySelectorAll('li')[1];
+  const selector = Core.getUniqueCssSelector(li);
+  assert.equal(doc.querySelectorAll(selector).length, 1);
+  assert.equal(doc.querySelector(selector), li);
+});
+
+test('attribute values with quotes give valid CSS selectors', () => {
+  const doc = dom(`<input placeholder='Say "hi"'><input placeholder="x">`);
+  const input = doc.querySelector('input');
+  const locators = Core.generateLocalLocators(input);
+  assert.equal(Core.verifyLocator('css', locators.css, input).status, 'exact');
+});
+
+test('getAbsoluteXPath and getCssPath point at the element', () => {
+  const doc = dom(CARDS);
+  const button = doc.querySelectorAll('button')[1];
+  assert.equal(Core.getAbsoluteXPath(button), '/html/body/div/div[2]/p/button');
+  assert.equal(Core.verifyLocator('xpath', Core.getAbsoluteXPath(button), button).status, 'exact');
+  assert.equal(Core.verifyLocator('cssPath', Core.getCssPath(button), button).status, 'exact');
+});
+
+// ------------------------------------------------------------ verification
+
+test('verifyLocator distinguishes exact, ambiguous, wrong, none and invalid', () => {
+  const doc = dom('<p id="a" class="x">1</p><p class="x">2</p><span>3</span>');
+  const p = doc.getElementById('a');
+  assert.deepEqual(Core.verifyLocator('css', '#a', p), { status: 'exact', count: 1 });
+  assert.deepEqual(Core.verifyLocator('class', '.x', p), { status: 'ambiguous', count: 2 });
+  assert.deepEqual(Core.verifyLocator('xpath', '//span', p), { status: 'wrong', count: 1 });
+  assert.deepEqual(Core.verifyLocator('css', '.missing', p), { status: 'none', count: 0 });
+  assert.equal(Core.verifyLocator('xpath', '//[', p).status, 'invalid');
+  // An XPath placed under a CSS key is still evaluated as XPath.
+  assert.equal(Core.verifyLocator('css', '//p[@id="a"]', p).status, 'exact');
+});
+
+test('validateAiLocators keeps only locators that select the element', () => {
+  const doc = dom('<p id="a" class="x">1</p><p class="x">2</p>');
+  const p = doc.getElementById('a');
+  const { accepted, rejected } = Core.validateAiLocators({
+    unique: ['//p', '//p[@id="a"]', '//p[3]'],
+    class: '.x',
+    css: 'span',
+    xpath: '//p[@id="a"]',
+    id: '#a'
+  }, p, ['#a']);
+  assert.deepEqual(accepted, { unique: ['//p[@id="a"]'], class: '.x' });
+  assert.deepEqual(rejected.map(r => [r.key, r.value]), [['unique', '//p'], ['unique', '//p[3]'], ['css', 'span']]);
+  assert.match(rejected[0].reason, /matches 2 elements/);
+});
+
+test('XPaths for elements in a shadow tree are kept but marked unverifiable', () => {
+  const doc = dom('<my-widget id="w"></my-widget>');
+  const root = doc.getElementById('w').attachShadow({ mode: 'open' });
+  root.innerHTML = '<button class="ok">Hi</button>';
+  const button = root.querySelector('button');
+  assert.equal(Core.verifyLocator('xpath', '//*[@id="w"]//shadow-root/button[1]', button).status, 'unverifiable');
+  assert.equal(Core.verifyLocator('css', 'button.ok', button).status, 'exact');
+  const local = Core.generateLocalLocators(button);
+  assert.equal(local.unique[0], '//*[@id="w"]//shadow-root/button[1]');
+  assert.equal(Core.verifyLocator('css', local.css, button).status, 'exact');
+});

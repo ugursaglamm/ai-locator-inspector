@@ -18,12 +18,16 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 ## 🌟 Features
 
 ### 🎯 Smart Locator Generation
+- **Works without AI**: Locators are generated on the page instantly – no API key, quota or network needed
+- **Every locator is verified**: Each one is checked against the live page; unique XPaths match *only* the selected element
+- **Readable anchors**: Uses test ids, labels (`//label[normalize-space()="Email"]/following::input[1]`) and nearby headings for repeated cards, with position-based paths only as a last resort
 - **Unique XPath Generation**: Creates highly specific XPath expressions that match only the target element
 - **CSS Selector Optimization**: Generates efficient and maintainable CSS selectors
 - **Dynamic ID Pattern Recognition**: Automatically detects and handles dynamic IDs with patterns
 - **Multiple Locator Types**: Supports XPath, CSS, ID, Class, Name, Data attributes, and more
 
 ### 🤖 AI-Powered Assistance
+- **Verified AI suggestions**: AI locators are tested on the page before they are shown; those that match nothing, the wrong element or several elements are discarded (with the reason). If none of its unique XPaths pass, the AI gets one retry with that feedback
 - **Choose your AI**: Google Gemini, OpenAI or Anthropic Claude – pick the provider and model in the popup
 - **Intelligent Suggestions**: AI analyzes element context to suggest the most reliable locators
 - **Test Code Generation**: Generates ready-to-use test code for popular frameworks
@@ -64,7 +68,7 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 ## 🔧 Configuration
 
 ### API Keys
-AI features need an API key from **Google Gemini**, **OpenAI** or **Anthropic Claude**:
+Locator generation works **without** an API key. AI suggestions, "Ask AI" and test code generation need a key from **Google Gemini**, **OpenAI** or **Anthropic Claude**:
 
 1. Click the extension icon and open **API Settings**.
 2. Paste your key(s).
@@ -96,7 +100,7 @@ For Claude Sonnet, Opus and Fable, requests use server-side fallback (`fallbacks
 ### Basic Usage
 1. **Activate Extension**: Click the extension icon in your Chrome toolbar
 2. **Select Element**: Click "Start Element Selection" and hover over any web element (press `Esc` to cancel)
-3. **Generate Locators**: Click on the element to generate multiple locator options
+3. **Generate Locators**: Click on the element – verified locators appear immediately, AI suggestions are added below them a moment later
 4. **Copy & Use**: Copy the desired locator and use it in your test scripts
 
 ### Elements inside iframes
@@ -115,7 +119,7 @@ For Claude Sonnet, Opus and Fable, requests use server-side fallback (`fallbacks
 ```
 extension/   the Chrome extension itself (load this folder in Chrome)
 tests/       unit tests (node --test + jsdom)
-docs/        screenshots
+docs/        screenshots and the icon source (SVG)
 ```
 
 ### Core Components
@@ -128,7 +132,8 @@ docs/        screenshots
 ### Key Algorithms
 - **Unique XPath Generation**: Algorithm that prioritizes stable attributes
 - **Dynamic Pattern Detection**: Regex-based system for identifying dynamic ID patterns
-- **Locator Recommendation**: Fixed priority order (unique XPath, CSS, ID, …) decides which locator is highlighted as the recommended one
+- **Verification**: Every locator (local or AI) is evaluated on the live page and must select the chosen element
+- **Locator Recommendation**: The first locator in a fixed priority order (unique XPath, CSS, ID, …) that matches exactly the selected element is highlighted
 
 ## 🤝 Contributing
 

@@ -27,6 +27,13 @@ const PROVIDERS = ['gemini', 'openai', 'claude'];
 
 const MAX_TEXT_LENGTH = 500;
 
+// Locators still work without a key; the content script shows a hint instead of an error.
+function missingKeyError(providerName) {
+  const error = new Error(`${providerName} API key is not set. Open the extension popup and add (or unlock) it under "API Settings".`);
+  error.code = 'NO_KEY';
+  return error;
+}
+
 async function getSettings() {
   const stored = await chrome.storage.local.get(['apiProvider', 'models']);
   // Unlocked API keys live in memory only (chrome.storage.session); the popup
@@ -115,14 +122,14 @@ async function callLLM(prompt, { json = false } = {}) {
 
   if (provider === 'claude') {
     if (!claudeKey) {
-      throw new Error('Claude API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
+      throw missingKeyError('Claude');
     }
     return callClaude(claudeKey, model, prompt, json);
   }
 
   if (provider === 'openai') {
     if (!openaiKey) {
-      throw new Error('OpenAI API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
+      throw missingKeyError('OpenAI');
     }
     const body = {
       model,
@@ -153,7 +160,7 @@ async function callLLM(prompt, { json = false } = {}) {
   }
 
   if (!geminiKey) {
-    throw new Error('Gemini API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
+    throw missingKeyError('Gemini');
   }
   const body = { contents: [{ parts: [{ text: prompt }] }] };
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
@@ -220,10 +227,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
 
   const handlers = {
-    generateLocator: () => generateLocator(request.elementInfo).then(async locatorObj => {
-      await chrome.storage.session.set({ lastLocator: locatorObj }).catch(() => {});
-      return { locatorObj };
-    }),
+    generateLocator: () => generateLocator(request.elementInfo, request.feedback).then(locatorObj => ({ locatorObj })),
+    // The content script stores the best *verified* locator for the popup.
+    setLastLocator: () => {
+      const locator = typeof request.locator === 'string' ? request.locator.slice(0, 2000) : '';
+      return chrome.storage.session.set({ lastLocator: locator ? { unique: [locator] } : null }).then(() => ({ ok: true }));
+    },
     askAI: () => askAI(request.request, request.pageInfo).then(result => ({ result })),
     generateTestCase: () => generateTestCase(request.framework, request.elementInfo).then(result => ({ result })),
     listModels: () => listModels(request.provider).then(models => ({ models })),
@@ -239,14 +248,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   handler()
     .then(sendResponse)
     .catch(error => {
-      console.error(`[AI Locator Inspector] ${request.action} failed:`, error);
-      sendResponse({ error: error.message || String(error) });
+      if (error.code !== 'NO_KEY') console.error(`[AI Locator Inspector] ${request.action} failed:`, error);
+      sendResponse({ error: error.message || String(error), code: error.code });
     });
   return true; // keep the message channel open for the async response
 });
 
 // Messages a content script may relay to the other frames of its own tab.
-const RELAYABLE_ACTIONS = ['startElementSelection', 'stopElementSelection', 'showLocatorPanel', 'showStatus', 'showError'];
+const RELAYABLE_ACTIONS = ['startElementSelection', 'stopElementSelection', 'showLocatorPanel', 'updateAiSuggestions', 'showStatus', 'showError'];
 
 async function relayToTab(sender, message, frameId) {
   const tabId = sender.tab && sender.tab.id;
@@ -298,7 +307,21 @@ async function listModels(provider) {
     .filter(m => m.id && /gemini/i.test(m.id));
 }
 
-async function generateLocator(elementInfo) {
+// Second round: tell the model which of its locators failed on the live page and why.
+function feedbackSection(feedback) {
+  if (!Array.isArray(feedback) || !feedback.length) return '';
+  const lines = feedback.slice(0, 8)
+    .filter(f => f && typeof f.value === 'string')
+    .map(f => `- ${truncate(f.key, 30)}: ${truncate(f.value, 300)} -> ${truncate(f.reason, 120)}`);
+  if (!lines.length) return '';
+  return `
+
+PREVIOUS ATTEMPT FAILED VERIFICATION ON THE LIVE PAGE:
+${lines.join('\n')}
+Return corrected locators that match ONLY this element. Do not repeat the failed ones.`;
+}
+
+async function generateLocator(elementInfo, feedback) {
   if (!elementInfo) throw new Error('No element information received.');
 
   let shadowDOMInfo = '';
@@ -369,7 +392,7 @@ ID: ${truncate(elementInfo.id, 200)}
 Class: ${truncate(elementInfo.className, 300)}
 Attributes: ${truncate(JSON.stringify(elementInfo.attributes || []), 2000)}
 Text: ${truncate(elementInfo.text)}
-XPath: ${truncate(elementInfo.xpath, 500)}${shadowDOMInfo}`;
+XPath: ${truncate(elementInfo.xpath, 500)}${shadowDOMInfo}${feedbackSection(feedback)}`;
 
   const text = await callLLM(prompt, { json: true });
   const locators = extractJson(text);

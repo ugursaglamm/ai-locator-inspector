@@ -364,7 +364,7 @@ async function updateKeyHint() {
   }
   hint.textContent = !keys && vault
     ? 'Your API keys are locked. Unlock them in API Settings below.'
-    : 'Add an API key for the selected provider in API Settings below.';
+    : 'Locators work without a key. Add one in API Settings below for AI suggestions, Ask AI and test code.';
   hint.style.display = 'block';
   $('settings').open = true;
 }

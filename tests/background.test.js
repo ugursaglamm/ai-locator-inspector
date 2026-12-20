@@ -36,6 +36,7 @@ function loadBackground({ provider = 'gemini', models, keys = {} } = {}) {
 
   return {
     api: context.__api,
+    chrome,
     requests,
     sentToTabs,
     respond: (status, body) => responses.push({ status, body }),
@@ -171,4 +172,31 @@ test('messages from other extensions are ignored', async () => {
   const result = await bg.send({ action: 'askAI', request: 'x', pageInfo: { elements: [] } }, { id: 'someone-else' });
   assert.equal(result, undefined);
   assert.equal(bg.requests.length, 0);
+});
+
+test('a missing key is reported with the NO_KEY code', async () => {
+  const bg = loadBackground({ provider: 'claude', keys: {} });
+  const response = await bg.send({ action: 'generateLocator', elementInfo: { tagName: 'a', attributes: [] } });
+  assert.equal(response.code, 'NO_KEY');
+  assert.match(response.error, /API key is not set/);
+});
+
+test('verification feedback is included in the retry prompt', async () => {
+  const bg = loadBackground({ provider: 'claude', keys: { CLAUDE_API_KEY: 'k' } });
+  bg.respond(200, claudeText('{"css":"#a"}'));
+  await bg.api.generateLocator(
+    { tagName: 'button', attributes: [], text: 'Go', xpath: '//button' },
+    [{ key: 'unique', value: '//button', reason: 'matches 2 elements, not only the selected one' }]
+  );
+  const prompt = bg.requests[0].body.messages[0].content;
+  assert.match(prompt, /PREVIOUS ATTEMPT FAILED VERIFICATION/);
+  assert.match(prompt, /- unique: \/\/button -> matches 2 elements/);
+});
+
+test('setLastLocator stores only the given verified locator', async () => {
+  const stored = [];
+  const bg = loadBackground();
+  bg.chrome.storage.session.set = async obj => { stored.push(obj); };
+  await bg.send({ action: 'setLastLocator', locator: '//*[@id="buy"]' });
+  assert.equal(stored[0].lastLocator.unique[0], '//*[@id="buy"]');
 });
