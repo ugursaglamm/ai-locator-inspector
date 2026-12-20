@@ -1,6 +1,6 @@
 # 🤖 AI Locator Inspector
 
-[![Chrome Web Store](https://img.shields.io/badge/Chrome-Extension-blue)](https://chrome.google.com/webstore)
+[![Chrome Extension](https://img.shields.io/badge/Chrome-Extension_(Manifest_V3)-blue)](#-installation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-yellow)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 
@@ -17,6 +17,7 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 - **Multiple Locator Types**: Supports XPath, CSS, ID, Class, Name, Data attributes, and more
 
 ### 🤖 AI-Powered Assistance
+- **Choose your AI**: Google Gemini, OpenAI or Anthropic Claude – pick the provider and model in the popup
 - **Intelligent Suggestions**: AI analyzes element context to suggest the most reliable locators
 - **Test Code Generation**: Generates ready-to-use test code for popular frameworks
 - **Natural Language Queries**: Ask questions about elements in plain language
@@ -32,12 +33,10 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 - **Match Count**: Shows how many elements on the page each locator matches
 - **Test Code Download**: Copy or download generated test code
 - **Copy History**: Keeps the last 10 copied locators
+- **Encrypted API key storage** (password-protected, see [API Keys](#api-keys))
 - **Light / Dark Theme**
 
 ## 🚀 Installation
-
-### From Chrome Web Store
-*(Coming Soon)*
 
 ### Manual Installation
 1. Clone this repository:
@@ -106,11 +105,11 @@ For the built-in Claude models (except Haiku), requests use server-side fallback
 ### Key Algorithms
 - **Unique XPath Generation**: Algorithm that prioritizes stable attributes
 - **Dynamic Pattern Detection**: Regex-based system for identifying dynamic ID patterns
-- **Locator Scoring**: Intelligent ranking system for locator reliability
+- **Locator Recommendation**: Fixed priority order (unique XPath, CSS, ID, …) decides which locator is highlighted as the recommended one
 
 ## 🤝 Contributing
 
-We welcome contributions! Please see our contributing guidelines:
+Contributions and bug reports are welcome – open an issue or a pull request.
 
 ### Development Setup
 ```bash
@@ -133,16 +132,13 @@ cd ai-locator-inspector
 ## 📊 Technical Specifications
 
 ### Browser Support
-- ✅ Chrome 88+
-- ✅ Edge 88+
-- ✅ Arc Browser
-- ⚠️ Firefox (planned)
+- ✅ Chrome 102+ (Manifest V3, `storage.session` is required)
+- Other Chromium-based browsers should work but are not tested
+- ⚠️ Firefox is not supported yet
 
-### Performance
-- Minimal memory footprint
-- Fast element analysis (< 100ms)
-- Optimized for large DOM trees
-- Efficient API usage
+### Requirements
+- An API key for at least one provider (Gemini, OpenAI or Claude)
+- Locator generation time depends on the AI provider and model you choose
 
 ## 🛡️ Privacy & Security
 
@@ -154,17 +150,12 @@ cd ai-locator-inspector
 
 ## 🚀 Roadmap
 
-### Version 1.1 (Next Release)
+Planned ideas (no dates):
 - [ ] Firefox support
 - [ ] Visual locator generation
 - [ ] Batch element processing
 - [ ] Custom locator patterns
-
-### Version 1.2 (Future)
-- [ ] Team collaboration features
-- [ ] Cloud sync
-- [ ] Advanced analytics
-- [ ] Mobile testing support
+- [ ] Locator history export
 
 ## 📄 License
 
