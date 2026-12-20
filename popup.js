@@ -154,27 +154,197 @@ async function startSelectionInActiveTab() {
   await chrome.tabs.sendMessage(tab.id, { action: 'startElementSelection' });
 }
 
+// ---------------------------------------------------------------------------
+// API key storage
+//
+// Keys are never written to disk in clear text:
+//  * "remembered" keys are encrypted with a password the user chooses
+//    (PBKDF2-SHA256 -> AES-256-GCM) and only the ciphertext is stored in
+//    chrome.storage.local;
+//  * the unlocked keys live in chrome.storage.session, which is kept in memory
+//    only, is cleared when the browser closes, and is not readable by web pages
+//    or content scripts.
+// ---------------------------------------------------------------------------
+const VAULT_KEY = 'keyVault';
+const PBKDF2_ITERATIONS = 600000;
+const MIN_PASSWORD_LENGTH = 8;
+
+function toB64(bytes) {
+  let out = '';
+  bytes.forEach(b => { out += String.fromCharCode(b); });
+  return btoa(out);
+}
+
+function fromB64(text) {
+  return Uint8Array.from(atob(text), c => c.charCodeAt(0));
+}
+
+async function deriveVaultKey(password, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptKeys(keys, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveVaultKey(password, salt);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(keys)));
+  return { v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(new Uint8Array(data)) };
+}
+
+async function decryptKeys(vault, password) {
+  const key = await deriveVaultKey(password, fromB64(vault.salt));
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(vault.iv) }, key, fromB64(vault.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch (e) {
+    throw new Error('Wrong password.');
+  }
+}
+
+async function getSessionKeys() {
+  const { keys } = await chrome.storage.session.get('keys');
+  return keys && typeof keys === 'object' ? keys : null;
+}
+
+async function getVault() {
+  const stored = await chrome.storage.local.get(VAULT_KEY);
+  return stored[VAULT_KEY] || null;
+}
+
+function setSettingsStatus(text, isError) {
+  const status = $('settingsStatus');
+  status.textContent = text || '';
+  status.classList.toggle('error', !!isError);
+  if (text) setTimeout(() => { if (status.textContent === text) status.textContent = ''; }, 4000);
+}
+
+// Older versions stored keys unencrypted in chrome.storage.local: move them into
+// memory and delete the clear-text copy.
+async function migrateLegacyKeys() {
+  const legacy = await chrome.storage.local.get(Object.keys(KEY_INPUTS));
+  const found = {};
+  for (const k of Object.keys(KEY_INPUTS)) if (legacy[k]) found[k] = legacy[k];
+  if (!Object.keys(found).length) return false;
+  const current = (await getSessionKeys()) || {};
+  await chrome.storage.session.set({ keys: { ...found, ...current } });
+  await chrome.storage.local.remove(Object.keys(KEY_INPUTS));
+  return true;
+}
+
+async function refreshKeyUi() {
+  const keys = await getSessionKeys();
+  const vault = await getVault();
+  const locked = !keys && !!vault;
+
+  $('unlockRow').style.display = locked ? 'flex' : 'none';
+  $('keyFields').style.display = locked ? 'none' : 'block';
+  $('saveKeys').style.display = locked ? 'none' : 'inline-block';
+  $('lockBtn').style.display = keys && vault ? 'inline-block' : 'none';
+  $('forgetBtn').style.display = keys || vault ? 'inline-block' : 'none';
+  $('forgetBtn').textContent = 'Forget keys';
+  $('forgetBtn').dataset.armed = '';
+  $('passwordLabel').textContent = vault
+    ? 'Password (enter it again to save changes)'
+    : 'Password (encrypts the keys so they are remembered safely)';
+
+  for (const [storageKey, inputId] of Object.entries(KEY_INPUTS)) {
+    $(inputId).value = keys ? keys[storageKey] || '' : '';
+  }
+  await updateKeyHint();
+}
+
 async function saveApiKeys() {
-  const updates = {};
-  const removals = [];
+  const keys = {};
   for (const [storageKey, inputId] of Object.entries(KEY_INPUTS)) {
     const value = $(inputId).value.trim();
-    if (value) updates[storageKey] = value; else removals.push(storageKey);
+    if (value) keys[storageKey] = value;
   }
-  await chrome.storage.local.set(updates);
-  if (removals.length) await chrome.storage.local.remove(removals);
-  const status = $('settingsStatus');
-  status.textContent = 'Saved';
-  setTimeout(() => { status.textContent = ''; }, 1500);
-  updateKeyHint();
+  if (!Object.keys(keys).length) throw new Error('Enter at least one API key.');
+
+  const password = $('keyPassword').value;
+  const vault = await getVault();
+
+  if (password) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`Use a password with at least ${MIN_PASSWORD_LENGTH} characters.`);
+    }
+    if (vault) await decryptKeys(vault, password); // must match the existing password
+    $('saveKeys').disabled = true;
+    try {
+      await chrome.storage.local.set({ [VAULT_KEY]: await encryptKeys(keys, password) });
+    } finally {
+      $('saveKeys').disabled = false;
+    }
+    await chrome.storage.session.set({ keys });
+    setSettingsStatus('Saved (encrypted)');
+  } else if (vault) {
+    throw new Error('Enter your password to save changes to the remembered keys.');
+  } else {
+    await chrome.storage.session.set({ keys });
+    setSettingsStatus('Kept in memory only. Set a password to remember them.');
+  }
+  $('keyPassword').value = '';
+  await refreshKeyUi();
+}
+
+async function unlockKeys() {
+  const vault = await getVault();
+  if (!vault) return;
+  const password = $('unlockPassword').value;
+  if (!password) throw new Error('Enter your password.');
+  $('unlockBtn').disabled = true;
+  try {
+    const keys = await decryptKeys(vault, password);
+    await chrome.storage.session.set({ keys });
+  } finally {
+    $('unlockBtn').disabled = false;
+  }
+  $('unlockPassword').value = '';
+  await refreshKeyUi();
+}
+
+async function lockKeys() {
+  await chrome.storage.session.remove('keys');
+  await refreshKeyUi();
+}
+
+async function forgetKeys() {
+  const btn = $('forgetBtn');
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Click again to confirm';
+    setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Forget keys'; }, 4000);
+    return;
+  }
+  await chrome.storage.session.remove('keys');
+  await chrome.storage.local.remove([VAULT_KEY, ...Object.keys(KEY_INPUTS)]);
+  await refreshKeyUi();
+  setSettingsStatus('All keys removed');
 }
 
 async function updateKeyHint() {
-  const stored = await chrome.storage.local.get([...Object.values(KEY_FIELDS), 'apiProvider']);
-  const provider = PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : 'gemini';
-  const hasKey = !!stored[KEY_FIELDS[provider]];
-  $('keyHint').style.display = hasKey ? 'none' : 'block';
-  if (!hasKey) $('settings').open = true;
+  const { apiProvider } = await chrome.storage.local.get('apiProvider');
+  const provider = PROVIDERS.includes(apiProvider) ? apiProvider : 'gemini';
+  const keys = await getSessionKeys();
+  const vault = await getVault();
+  const hasKey = !!(keys && keys[KEY_FIELDS[provider]]);
+  const hint = $('keyHint');
+  if (hasKey) {
+    hint.style.display = 'none';
+    return;
+  }
+  hint.textContent = !keys && vault
+    ? 'Your API keys are locked. Unlock them in API Settings below.'
+    : 'Add an API key for the selected provider in API Settings below.';
+  hint.style.display = 'block';
+  $('settings').open = true;
 }
 
 function pickRecommendedLocator(locatorObj) {
@@ -227,7 +397,7 @@ function showLocator(locator) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const stored = await chrome.storage.local.get(['theme', 'apiProvider', ...Object.keys(KEY_INPUTS)]);
+  const stored = await chrome.storage.local.get(['theme', 'apiProvider']);
 
   // Theme
   applyTheme(stored.theme || DEFAULT_THEME);
@@ -264,12 +434,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('customModel').addEventListener('change', () => saveCustomModel().catch(err => showError(err.message)));
   $('refreshModels').onclick = () => refreshModelList();
 
-  // API keys (shown masked, stored only in chrome.storage.local)
-  for (const [storageKey, inputId] of Object.entries(KEY_INPUTS)) {
-    $(inputId).value = stored[storageKey] || '';
-  }
+  // API keys: encrypted at rest, unlocked copy kept in memory only
+  const migrated = await migrateLegacyKeys();
   $('saveKeys').onclick = () => saveApiKeys().catch(e => showError(e.message));
-  updateKeyHint();
+  $('unlockBtn').onclick = () => unlockKeys().catch(e => showError(e.message));
+  $('unlockPassword').addEventListener('keydown', e => {
+    if (e.key === 'Enter') unlockKeys().catch(err => showError(err.message));
+  });
+  $('lockBtn').onclick = () => lockKeys().catch(e => showError(e.message));
+  $('forgetBtn').onclick = () => forgetKeys().catch(e => showError(e.message));
+  await refreshKeyUi();
+  if (migrated) {
+    $('settings').open = true;
+    setSettingsStatus('Old unencrypted keys were moved to memory. Set a password and Save to remember them.');
+  }
 
   $('startInspection').addEventListener('click', async () => {
     hideError();

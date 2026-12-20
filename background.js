@@ -1,7 +1,7 @@
 // Background service worker: talks to the AI providers.
-// API keys are entered by the user in the extension popup and kept in
-// chrome.storage.local (private to the extension). They are never bundled
-// with the source code.
+// API keys are entered by the user in the extension popup. They are encrypted
+// with the user's password at rest and kept unlocked only in memory
+// (chrome.storage.session). They are never bundled with the source code.
 
 // Default model per provider. The user can pick another one in the popup.
 const DEFAULT_MODELS = {
@@ -28,14 +28,18 @@ const PROVIDERS = ['gemini', 'openai', 'claude'];
 const MAX_TEXT_LENGTH = 500;
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_API_KEY', 'apiProvider', 'models']);
+  const stored = await chrome.storage.local.get(['apiProvider', 'models']);
+  // Unlocked API keys live in memory only (chrome.storage.session); the popup
+  // fills them after the user unlocks or enters them.
+  const { keys: sessionKeys } = await chrome.storage.session.get('keys');
+  const keys = sessionKeys && typeof sessionKeys === 'object' ? sessionKeys : {};
   const provider = PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : DEFAULT_API_PROVIDER;
   const chosen = stored.models && typeof stored.models[provider] === 'string' ? stored.models[provider].trim() : '';
   return {
     model: MODEL_ID_PATTERN.test(chosen) ? chosen : DEFAULT_MODELS[provider],
-    geminiKey: (stored.GEMINI_API_KEY || '').trim(),
-    openaiKey: (stored.OPENAI_API_KEY || '').trim(),
-    claudeKey: (stored.CLAUDE_API_KEY || '').trim(),
+    geminiKey: String(keys.GEMINI_API_KEY || '').trim(),
+    openaiKey: String(keys.OPENAI_API_KEY || '').trim(),
+    claudeKey: String(keys.CLAUDE_API_KEY || '').trim(),
     provider
   };
 }
@@ -111,14 +115,14 @@ async function callLLM(prompt, { json = false } = {}) {
 
   if (provider === 'claude') {
     if (!claudeKey) {
-      throw new Error('Claude API key is not set. Open the extension popup and add it under "API Settings".');
+      throw new Error('Claude API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
     }
     return callClaude(claudeKey, model, prompt, json);
   }
 
   if (provider === 'openai') {
     if (!openaiKey) {
-      throw new Error('OpenAI API key is not set. Open the extension popup and add it under "API Settings".');
+      throw new Error('OpenAI API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
     }
     const body = {
       model,
@@ -149,7 +153,7 @@ async function callLLM(prompt, { json = false } = {}) {
   }
 
   if (!geminiKey) {
-    throw new Error('Gemini API key is not set. Open the extension popup and add it under "API Settings".');
+    throw new Error('Gemini API key is not set. Open the extension popup and add (or unlock) it under "API Settings".');
   }
   const body = { contents: [{ parts: [{ text: prompt }] }] };
   if (json) body.generationConfig = { responseMimeType: 'application/json' };

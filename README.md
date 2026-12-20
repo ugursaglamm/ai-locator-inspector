@@ -58,14 +58,19 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 ### API Keys
 AI features need an API key from **Google Gemini**, **OpenAI** or **Anthropic Claude**:
 
-1. Click the extension icon.
-2. Open **API Settings** at the bottom of the popup.
-3. Paste your key(s) and click **Save**.
+1. Click the extension icon and open **API Settings**.
+2. Paste your key(s).
+3. *(Recommended)* Enter a password (8+ characters) and click **Save**. The keys are encrypted with it and remembered; you enter the password once per browser session to **Unlock** them.
+   Without a password, keys are kept in memory only and disappear when the browser closes.
 4. Choose the provider from the dropdown.
 
-Keys are stored only in your browser's extension storage (`chrome.storage.local`). They are **not** part of the source code and are sent only to the provider you selected.
+How keys are protected:
+- With a password, only an **AES-256-GCM** encrypted blob (key derived with PBKDF2-SHA-256, 600,000 iterations) is written to disk – never the clear-text key.
+- Unlocked keys live only in `chrome.storage.session` (memory, cleared when the browser closes, not readable by web pages).
+- **Lock** clears them from memory; **Forget keys** deletes everything.
+- They are not part of the source code and are sent only to the provider you selected.
 
-> ⚠️ Never commit API keys to the repository.
+> ⚠️ Never commit API keys to the repository. Use a strong password and set a spending limit on each key in the provider's dashboard.
 
 ### Choosing a Model
 Pick the model right under the provider dropdown in the popup:
@@ -143,7 +148,7 @@ cd ai-locator-inspector
 
 - **On-demand access**: The extension has no access to websites by default. The content script is injected only into the active tab when you click "Start Element Selection" (`activeTab`).
 - **What is sent to the AI provider**: Only when you use an AI feature – the selected element's tag, attributes, text (truncated) and XPath; for "Ask AI", your question, the page URL without query string/hash, the title and a short list of buttons/links. Full page HTML is never sent.
-- **API keys**: Stored in `chrome.storage.local` on your machine, sent only to the selected provider over HTTPS (Gemini key is sent in a header, not in the URL).
+- **API keys**: Encrypted at rest with your password (AES-256-GCM) or kept in memory only; sent only to the selected provider over HTTPS (Gemini key is sent in a header, not in the URL). Malware that is running while your keys are unlocked could still read them, so keep your computer clean and set spending limits.
 - **No telemetry**: The extension does not collect analytics or send data anywhere else.
 - **Safe rendering**: Page content and AI responses are HTML-escaped before being displayed.
 

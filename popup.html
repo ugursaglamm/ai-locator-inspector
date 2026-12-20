@@ -316,6 +316,34 @@
     .settings-status {
       color: #4CAF50;
       font-weight: 600;
+      margin-top: 8px;
+    }
+    .settings-status.error {
+      color: #e74c3c;
+    }
+    .settings-status:empty {
+      display: none;
+    }
+    .unlock-row {
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .unlock-row input {
+      flex: 1;
+      min-width: 0;
+    }
+    .secondary-btn {
+      padding: 8px 14px;
+      background: transparent;
+      color: inherit;
+      border: 1.5px solid #9aa5b1;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .secondary-btn.danger {
+      color: #e74c3c;
+      border-color: #e74c3c;
     }
     .settings-note {
       margin: 10px 0 0;
@@ -358,17 +386,27 @@
     </div>
     <details id="settings" class="settings">
       <summary>API Settings</summary>
-      <label for="geminiKey">Gemini API key</label>
-      <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
-      <label for="openaiKey">OpenAI API key</label>
-      <input id="openaiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
-      <label for="claudeKey">Claude API key</label>
-      <input id="claudeKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+      <div id="unlockRow" class="unlock-row" style="display:none;">
+        <input id="unlockPassword" type="password" autocomplete="current-password" placeholder="Password to unlock your keys">
+        <button id="unlockBtn" class="save-btn">Unlock</button>
+      </div>
+      <div id="keyFields">
+        <label for="geminiKey">Gemini API key</label>
+        <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
+        <label for="openaiKey">OpenAI API key</label>
+        <input id="openaiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+        <label for="claudeKey">Claude API key</label>
+        <input id="claudeKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+        <label for="keyPassword" id="passwordLabel">Password (encrypts the keys so they are remembered safely)</label>
+        <input id="keyPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters (optional)">
+      </div>
       <div class="settings-row">
         <button id="saveKeys" class="save-btn">Save</button>
-        <span id="settingsStatus" class="settings-status"></span>
+        <button id="lockBtn" class="secondary-btn" style="display:none;">Lock</button>
+        <button id="forgetBtn" class="secondary-btn danger" style="display:none;">Forget keys</button>
       </div>
-      <p class="settings-note">Keys are stored only in this browser's extension storage and are sent only to the selected AI provider.</p>
+      <div id="settingsStatus" class="settings-status"></div>
+      <p class="settings-note">With a password, keys are stored encrypted (AES-256) and you unlock them once per browser session. Without one, they stay in memory only and are removed when the browser closes. Keys are sent only to the provider you select.</p>
     </details>
   </div>
   <script src="popup.js"></script>
