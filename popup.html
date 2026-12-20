@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>AI Locator Inspector</title>
+  <style>
+    body {
+      width: 340px;
+      min-height: 220px;
+      margin: 0;
+      padding: 0;
+      background: #f6f8fa;
+      font-family: 'Inter', Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      transition: background 0.2s;
+    }
+    body.dark {
+      background: #181c22;
+    }
+    .popup-card {
+      background: white;
+      border-radius: 18px;
+      box-shadow: 0 8px 32px rgba(60,60,60,0.18), 0 1.5px 6px rgba(60,60,60,0.10);
+      padding: 28px 24px 20px 24px;
+      margin-top: 18px;
+      width: 92%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      color: #23272f;
+      transition: background 0.2s, color 0.2s;
+    }
+    body.dark .popup-card {
+      background: #181c22;
+      color: #f3f6fa;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.32), 0 1.5px 6px rgba(0,0,0,0.18);
+    }
+    .popup-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      margin-bottom: 18px;
+    }
+    .popup-title {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: inherit;
+      margin-bottom: 0;
+      letter-spacing: -0.5px;
+      text-align: center;
+    }
+    .modern-btn {
+      width: 100%;
+      padding: 12px 0;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: background 0.18s;
+      margin-bottom: 18px;
+    }
+    .modern-btn:hover {
+      background: #388e3c;
+    }
+    body.dark .modern-btn {
+      background: #388e3c;
+      color: #fff;
+    }
+    #result {
+      width: 100%;
+      min-height: 60px;
+      background: #f6f8fa;
+      border-radius: 10px;
+      border: 1.5px solid #e0e4ea;
+      margin-top: 0;
+      padding: 14px 12px;
+      font-size: 1rem;
+      color: #23272f;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      box-sizing: border-box;
+      transition: background 0.2s, color 0.2s;
+    }
+    body.dark #result {
+      background: #23272f;
+      color: #f3f6fa;
+      border: 1.5px solid #23272f;
+    }
+    .placeholder {
+      color: #bfc8d1;
+      font-size: 1rem;
+      font-style: italic;
+    }
+    body.dark .placeholder {
+      color: #6c7a89;
+    }
+    .locator-title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: inherit;
+    }
+    .locator-pre {
+      background: #fff;
+      color: #23272f;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 1rem;
+      font-family: 'Fira Mono', 'Consolas', monospace;
+      margin: 0 0 10px 0;
+      width: 100%;
+      overflow-x: auto;
+      transition: background 0.2s, color 0.2s;
+    }
+    body.dark .locator-pre {
+      background: #23272f;
+      color: #f3f6fa;
+    }
+    .copy-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      margin-left: 0;
+      display: flex;
+      align-items: center;
+      padding: 0;
+      margin-top: 2px;
+    }
+    .copy-btn svg {
+      stroke: #4CAF50;
+      transition: stroke 0.18s;
+    }
+    .copy-btn.copied svg {
+      stroke: #7fff7f;
+    }
+    .copy-msg {
+      color: #4CAF50;
+      font-weight: 600;
+      font-size: 0.98rem;
+      margin-left: 8px;
+      display: none;
+    }
+    body.dark .copy-msg {
+      color: #7fff7f;
+    }
+    .api-select {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 18px;
+      border: 1.5px solid #e0e4ea;
+      border-radius: 10px;
+      background: white;
+      color: #23272f;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+    body.dark .api-select {
+      background: #23272f;
+      color: #f3f6fa;
+      border-color: #23272f;
+    }
+    .api-select:focus {
+      outline: none;
+      border-color: #4CAF50;
+    }
+    .error-message {
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 18px;
+      border-radius: 10px;
+      background: #ffebee;
+      color: #c62828;
+      font-size: 0.95rem;
+      display: none;
+      border: 1px solid #ffcdd2;
+      transition: all 0.3s ease;
+    }
+    body.dark .error-message {
+      background: #311b1b;
+      color: #ef9a9a;
+      border-color: #4a2f2f;
+    }
+    .error-message.show {
+      display: block;
+    }
+    .key-hint {
+      display: none;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      border-radius: 10px;
+      background: #fff8e1;
+      color: #8a6d00;
+      font-size: 0.9rem;
+    }
+    body.dark .key-hint {
+      background: #3a3214;
+      color: #ffe082;
+    }
+    .settings {
+      width: 100%;
+      margin-top: 16px;
+      font-size: 0.9rem;
+    }
+    .settings summary {
+      cursor: pointer;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .settings label {
+      display: block;
+      margin: 8px 0 4px;
+      font-weight: 600;
+    }
+    .settings input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border: 1.5px solid #e0e4ea;
+      border-radius: 8px;
+      background: #fff;
+      color: #23272f;
+      font-family: monospace;
+    }
+    body.dark .settings input {
+      background: #23272f;
+      color: #f3f6fa;
+      border-color: #2f3540;
+    }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .save-btn {
+      padding: 8px 18px;
+      background: #4CAF50;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .settings-status {
+      color: #4CAF50;
+      font-weight: 600;
+    }
+    .settings-note {
+      margin: 10px 0 0;
+      font-size: 0.8rem;
+      color: #6c7a89;
+    }
+  </style>
+</head>
+<body>
+  <div class="popup-card" id="popupCard">
+    <div class="popup-header-row" style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:18px;">
+      <div class="popup-title" style="margin-bottom:0;">AI Locator Inspector</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <span id="themeLabel" style="font-size:13px;font-weight:600;">Light Mode</span>
+          <input id="themeToggle" type="checkbox" style="display:none;">
+          <span style="width:38px;height:20px;display:inline-block;position:relative;">
+            <span id="toggleBg" style="position:absolute;top:0;left:0;width:100%;height:100%;background:#ddd;border-radius:12px;transition:background 0.2s;"></span>
+            <span id="toggleKnob" style="position:absolute;top:2px;left:2px;width:16px;height:16px;background:#fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.12);transition:left 0.2s,background 0.2s;"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+    <div id="errorMessage" class="error-message"></div>
+    <select id="apiProvider" class="api-select">
+      <option value="gemini">Google Gemini</option>
+      <option value="openai">OpenAI ChatGPT</option>
+    </select>
+    <div id="keyHint" class="key-hint">Add an API key for the selected provider in <b>API Settings</b> below.</div>
+    <button id="startInspection" class="modern-btn">Start Element Selection</button>
+    <div id="result">
+      <span class="placeholder">Click the button to select an element...</span>
+    </div>
+    <details id="settings" class="settings">
+      <summary>API Settings</summary>
+      <label for="geminiKey">Gemini API key</label>
+      <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
+      <label for="openaiKey">OpenAI API key</label>
+      <input id="openaiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+      <div class="settings-row">
+        <button id="saveKeys" class="save-btn">Save</button>
+        <span id="settingsStatus" class="settings-status"></span>
+      </div>
+      <p class="settings-note">Keys are stored only in this browser's extension storage and are sent only to the selected AI provider.</p>
+    </details>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html> 

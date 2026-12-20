@@ -1,0 +1,36 @@
+# Secrets / local configuration (API keys must never be committed)
+config.js
+.env
+.env.*
+*.pem
+*.key
+*.crx
+
+# Personal notes (not part of the extension)
+CAREER_IMPACT.md
+
+# IDE and Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build files
+dist/
+build/
+*.zip

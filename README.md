@@ -1,0 +1,180 @@
+# 🤖 AI Locator Inspector
+
+[![Chrome Web Store](https://img.shields.io/badge/Chrome-Extension-blue)](https://chrome.google.com/webstore)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-yellow)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
+
+> **Advanced element locator generator with AI assistance for test automation**
+
+An intelligent Chrome extension that helps QA engineers and automation developers generate reliable locators (XPath, CSS Selector, etc.) for web elements with the power of artificial intelligence.
+
+## 🌟 Features
+
+### 🎯 Smart Locator Generation
+- **Unique XPath Generation**: Creates highly specific XPath expressions that match only the target element
+- **CSS Selector Optimization**: Generates efficient and maintainable CSS selectors
+- **Dynamic ID Pattern Recognition**: Automatically detects and handles dynamic IDs with patterns
+- **Multiple Locator Types**: Supports XPath, CSS, ID, Class, Name, Data attributes, and more
+
+### 🤖 AI-Powered Assistance
+- **Intelligent Suggestions**: AI analyzes element context to suggest the most reliable locators
+- **Test Code Generation**: Generates ready-to-use test code for popular frameworks
+- **Natural Language Queries**: Ask questions about elements in plain language
+
+### 🛠️ Framework Support
+- **Selenium** (Python, Java)
+- **Playwright** (JavaScript, Python)
+- **Cypress** (JavaScript)
+- **WebDriverIO** (JavaScript)
+
+### 🔧 Advanced Features
+- **Shadow DOM Support**: Handles Shadow DOM elements seamlessly
+- **Match Count**: Shows how many elements on the page each locator matches
+- **Test Code Download**: Copy or download generated test code
+- **Copy History**: Keeps the last 10 copied locators
+- **Light / Dark Theme**
+
+## 🚀 Installation
+
+### From Chrome Web Store
+*(Coming Soon)*
+
+### Manual Installation
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/ugursaglamm/ai-locator-inspector.git
+   ```
+
+2. Open Chrome and navigate to `chrome://extensions/`
+
+3. Enable "Developer mode" in the top-right corner
+
+4. Click "Load unpacked" and select the project directory
+
+5. The extension will appear in your Chrome toolbar
+
+## 🔧 Configuration
+
+### API Keys
+AI features need an API key from **Google Gemini** or **OpenAI**:
+
+1. Click the extension icon.
+2. Open **API Settings** at the bottom of the popup.
+3. Paste your key(s) and click **Save**.
+4. Choose the provider from the dropdown.
+
+Keys are stored only in your browser's extension storage (`chrome.storage.local`). They are **not** part of the source code and are sent only to the provider you selected.
+
+> ⚠️ Never commit API keys to the repository.
+
+Models used by default (can be changed at the top of `background.js`): `gemini-2.5-flash` and `gpt-4o-mini`.
+
+## 📖 Usage
+
+### Basic Usage
+1. **Activate Extension**: Click the extension icon in your Chrome toolbar
+2. **Select Element**: Click "Start Element Selection" and hover over any web element (press `Esc` to cancel)
+3. **Generate Locators**: Click on the element to generate multiple locator options
+4. **Copy & Use**: Copy the desired locator and use it in your test scripts
+
+### AI Assistant
+1. **Ask Questions**: Use the AI chat feature to ask questions about elements
+2. **Get Suggestions**: Receive intelligent recommendations for better locators
+3. **Generate Test Code**: Get ready-to-use code snippets for your framework
+
+## 🏗️ Architecture
+
+### Core Components
+- **Content Script** (`content.js`): Handles element selection and DOM interaction (injected only into the tab you inspect)
+- **Background Script** (`background.js`): Manages AI API calls and extension lifecycle
+- **Popup Interface** (`popup.html/js`): User interface for extension controls
+
+### Key Algorithms
+- **Unique XPath Generation**: Algorithm that prioritizes stable attributes
+- **Dynamic Pattern Detection**: Regex-based system for identifying dynamic ID patterns
+- **Locator Scoring**: Intelligent ranking system for locator reliability
+
+## 🤝 Contributing
+
+We welcome contributions! Please see our contributing guidelines:
+
+### Development Setup
+```bash
+# Clone the repository
+git clone https://github.com/ugursaglamm/ai-locator-inspector.git
+
+# Install dependencies (if any)
+cd ai-locator-inspector
+
+# Load extension in Chrome for development
+# Navigate to chrome://extensions/, enable Developer mode, and load unpacked
+```
+
+### Code Style
+- Use ES6+ features
+- Follow consistent naming conventions
+- Add comments for complex logic
+- Test thoroughly across different websites
+
+## 📊 Technical Specifications
+
+### Browser Support
+- ✅ Chrome 88+
+- ✅ Edge 88+
+- ✅ Arc Browser
+- ⚠️ Firefox (planned)
+
+### Performance
+- Minimal memory footprint
+- Fast element analysis (< 100ms)
+- Optimized for large DOM trees
+- Efficient API usage
+
+## 🛡️ Privacy & Security
+
+- **On-demand access**: The extension has no access to websites by default. The content script is injected only into the active tab when you click "Start Element Selection" (`activeTab`).
+- **What is sent to the AI provider**: Only when you use an AI feature – the selected element's tag, attributes, text (truncated) and XPath; for "Ask AI", your question, the page URL without query string/hash, the title and a short list of buttons/links. Full page HTML is never sent.
+- **API keys**: Stored in `chrome.storage.local` on your machine, sent only to the selected provider over HTTPS (Gemini key is sent in a header, not in the URL).
+- **No telemetry**: The extension does not collect analytics or send data anywhere else.
+- **Safe rendering**: Page content and AI responses are HTML-escaped before being displayed.
+
+## 🚀 Roadmap
+
+### Version 1.1 (Next Release)
+- [ ] Firefox support
+- [ ] Visual locator generation
+- [ ] Batch element processing
+- [ ] Custom locator patterns
+
+### Version 1.2 (Future)
+- [ ] Team collaboration features
+- [ ] Cloud sync
+- [ ] Advanced analytics
+- [ ] Mobile testing support
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## 🙏 Acknowledgments
+
+- OpenAI for GPT API
+- Google for Gemini API
+- Chrome Extension developers community
+- Test automation community feedback
+
+## 📞 Support
+
+- **Issues**: [GitHub Issues](https://github.com/ugursaglamm/ai-locator-inspector/issues)
+
+## 🌟 Show Your Support
+
+If this project helps you, please consider:
+- ⭐ Starring the repository
+- 🐛 Reporting bugs
+- 💡 Suggesting new features
+- 🤝 Contributing code
+
+---
+
+**Made with ❤️ for the Test Automation Community** 
