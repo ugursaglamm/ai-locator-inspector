@@ -57,19 +57,21 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 
 ## 🚀 Installation
 
-### Manual Installation
+### Option 1: Download the ready-made zip (recommended)
+1. Go to the [latest release](https://github.com/ugursaglamm/ai-locator-inspector/releases/latest) and download `ai-locator-inspector-vX.Y.Z.zip`
+2. **Extract** it to a folder you will keep (Chrome cannot install the zip directly)
+3. Open `chrome://extensions/` and turn on **Developer mode** (top right)
+4. Click **Load unpacked** and select the extracted folder (the one that contains `manifest.json`)
+
+**Updating:** extract the new zip over the same folder and click the reload icon on the extension card. Settings and encrypted API keys are kept.
+
+### Option 2: From source
 1. Clone this repository:
    ```bash
    git clone https://github.com/ugursaglamm/ai-locator-inspector.git
    ```
-
-2. Open Chrome and navigate to `chrome://extensions/`
-
-3. Enable "Developer mode" in the top-right corner
-
-4. Click "Load unpacked" and select the **`extension`** folder inside the project
-
-5. The extension will appear in your Chrome toolbar
+2. Open `chrome://extensions/` and enable **Developer mode**
+3. Click **Load unpacked** and select the **`extension`** folder inside the project
 
 ## 🔧 Configuration
 
@@ -159,6 +161,11 @@ npm test
 # Load extension in Chrome for development
 # Navigate to chrome://extensions/, enable Developer mode, and load unpacked -> select the extension/ folder
 ```
+
+### Releasing
+1. Bump `version` in `extension/manifest.json` and `package.json` (a test checks that they match)
+2. Commit, then tag and push: `git tag v1.7.0 && git push origin v1.7.0`
+3. GitHub Actions runs the tests, zips the `extension/` folder and publishes the release with install notes
 
 Tests live in `tests/` and run automatically on every push via GitHub Actions. They cover locator generation, the AI provider requests, key encryption, and the panel/popup behaviour (including HTML-escaping of page and AI content).
 
