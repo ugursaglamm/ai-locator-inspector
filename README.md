@@ -56,7 +56,7 @@ An intelligent Chrome extension that helps QA engineers and automation developer
 ## 🔧 Configuration
 
 ### API Keys
-AI features need an API key from **Google Gemini** or **OpenAI**:
+AI features need an API key from **Google Gemini**, **OpenAI** or **Anthropic Claude**:
 
 1. Click the extension icon.
 2. Open **API Settings** at the bottom of the popup.
@@ -67,7 +67,9 @@ Keys are stored only in your browser's extension storage (`chrome.storage.local`
 
 > ⚠️ Never commit API keys to the repository.
 
-Models used by default (can be changed at the top of `background.js`): `gemini-2.5-flash` and `gpt-4o-mini`.
+Models used by default (can be changed at the top of `background.js`): `gemini-2.5-flash`, `gpt-4o-mini` and `claude-opus-5-5`.
+
+Claude requests use server-side fallback (`fallbacks: "default"`): if a safety classifier declines a request, it is retried automatically on the fallback model Anthropic recommends.
 
 ## 📖 Usage
 
@@ -158,6 +160,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🙏 Acknowledgments
 
+- Anthropic for Claude API
 - OpenAI for GPT API
 - Google for Gemini API
 - Chrome Extension developers community

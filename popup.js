@@ -1,4 +1,7 @@
 const DEFAULT_THEME = 'dark';
+const PROVIDERS = ['gemini', 'openai', 'claude'];
+const KEY_FIELDS = { gemini: 'GEMINI_API_KEY', openai: 'OPENAI_API_KEY', claude: 'CLAUDE_API_KEY' };
+const KEY_INPUTS = { GEMINI_API_KEY: 'geminiKey', OPENAI_API_KEY: 'openaiKey', CLAUDE_API_KEY: 'claudeKey' };
 
 function $(id) {
   return document.getElementById(id);
@@ -41,12 +44,12 @@ async function startSelectionInActiveTab() {
 }
 
 async function saveApiKeys() {
-  const gemini = $('geminiKey').value.trim();
-  const openai = $('openaiKey').value.trim();
   const updates = {};
   const removals = [];
-  if (gemini) updates.GEMINI_API_KEY = gemini; else removals.push('GEMINI_API_KEY');
-  if (openai) updates.OPENAI_API_KEY = openai; else removals.push('OPENAI_API_KEY');
+  for (const [storageKey, inputId] of Object.entries(KEY_INPUTS)) {
+    const value = $(inputId).value.trim();
+    if (value) updates[storageKey] = value; else removals.push(storageKey);
+  }
   await chrome.storage.local.set(updates);
   if (removals.length) await chrome.storage.local.remove(removals);
   const status = $('settingsStatus');
@@ -56,10 +59,9 @@ async function saveApiKeys() {
 }
 
 async function updateKeyHint() {
-  const { GEMINI_API_KEY, OPENAI_API_KEY, apiProvider } =
-    await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'apiProvider']);
-  const provider = apiProvider === 'openai' ? 'openai' : 'gemini';
-  const hasKey = provider === 'openai' ? !!OPENAI_API_KEY : !!GEMINI_API_KEY;
+  const stored = await chrome.storage.local.get([...Object.values(KEY_FIELDS), 'apiProvider']);
+  const provider = PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : 'gemini';
+  const hasKey = !!stored[KEY_FIELDS[provider]];
   $('keyHint').style.display = hasKey ? 'none' : 'block';
   if (!hasKey) $('settings').open = true;
 }
@@ -114,7 +116,7 @@ function showLocator(locator) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const stored = await chrome.storage.local.get(['theme', 'apiProvider', 'GEMINI_API_KEY', 'OPENAI_API_KEY']);
+  const stored = await chrome.storage.local.get(['theme', 'apiProvider', ...Object.keys(KEY_INPUTS)]);
 
   // Theme
   applyTheme(stored.theme || DEFAULT_THEME);
@@ -125,15 +127,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   // Provider
-  $('apiProvider').value = stored.apiProvider === 'openai' ? 'openai' : 'gemini';
+  $('apiProvider').value = PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : 'gemini';
   $('apiProvider').onchange = async function () {
     await chrome.storage.local.set({ apiProvider: this.value });
     updateKeyHint();
   };
 
   // API keys (shown masked, stored only in chrome.storage.local)
-  $('geminiKey').value = stored.GEMINI_API_KEY || '';
-  $('openaiKey').value = stored.OPENAI_API_KEY || '';
+  for (const [storageKey, inputId] of Object.entries(KEY_INPUTS)) {
+    $(inputId).value = stored[storageKey] || '';
+  }
   $('saveKeys').onclick = () => saveApiKeys().catch(e => showError(e.message));
   updateKeyHint();
 

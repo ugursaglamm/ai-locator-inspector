@@ -286,6 +286,7 @@
     <select id="apiProvider" class="api-select">
       <option value="gemini">Google Gemini</option>
       <option value="openai">OpenAI ChatGPT</option>
+      <option value="claude">Anthropic Claude</option>
     </select>
     <div id="keyHint" class="key-hint">Add an API key for the selected provider in <b>API Settings</b> below.</div>
     <button id="startInspection" class="modern-btn">Start Element Selection</button>
@@ -298,6 +299,8 @@
       <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
       <label for="openaiKey">OpenAI API key</label>
       <input id="openaiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+      <label for="claudeKey">Claude API key</label>
+      <input id="claudeKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
       <div class="settings-row">
         <button id="saveKeys" class="save-btn">Save</button>
         <span id="settingsStatus" class="settings-status"></span>

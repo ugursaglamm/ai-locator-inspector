@@ -5,17 +5,66 @@
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const OPENAI_MODEL = 'gpt-4o-mini';
+const CLAUDE_MODEL = 'claude-opus-5-5';
+const ANTHROPIC_VERSION = '2026-10-21';
 const DEFAULT_API_PROVIDER = 'gemini';
+const PROVIDERS = ['gemini', 'openai', 'claude'];
 
 const MAX_TEXT_LENGTH = 500;
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'apiProvider']);
+  const stored = await chrome.storage.local.get(['GEMINI_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_API_KEY', 'apiProvider']);
   return {
     geminiKey: (stored.GEMINI_API_KEY || '').trim(),
     openaiKey: (stored.OPENAI_API_KEY || '').trim(),
-    provider: stored.apiProvider === 'openai' ? 'openai' : DEFAULT_API_PROVIDER
+    claudeKey: (stored.CLAUDE_API_KEY || '').trim(),
+    provider: PROVIDERS.includes(stored.apiProvider) ? stored.apiProvider : DEFAULT_API_PROVIDER
   };
+}
+
+/**
+ * Calls the Claude Messages API directly (the extension has no build step, so
+ * there is no bundled SDK). The user's own key is used, hence the
+ * direct-browser-access header that Anthropic requires for browser origins.
+ */
+async function callClaude(apiKey, prompt, json) {
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': ANTHROPIC_VERSION,
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 16000,
+      output_config: { effort: 'medium' },
+      // If a safety classifier declines the request, retry it server-side on
+      // the fallback model Anthropic recommends for that refusal category.
+      fallbacks: 'default',
+      system: json
+        ? 'You generate locators for HTML elements. Always answer with valid JSON only.'
+        : 'You are an expert web test automation engineer.',
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+  const data = await parseJsonResponse(response, 'Claude');
+
+  if (data.stop_reason === 'refusal') {
+    throw new Error('Claude declined this request. Try rephrasing it or switch to another provider.');
+  }
+  // The response may also contain thinking blocks; keep only the text.
+  const text = (data.content || [])
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('');
+  if (!text) throw new Error('Unexpected Claude API response.');
+  if (data.stop_reason === 'max_tokens') {
+    console.warn('[AI Locator Inspector] Claude response hit max_tokens and may be incomplete.');
+  }
+  return text;
 }
 
 function truncate(value, max = MAX_TEXT_LENGTH) {
@@ -29,7 +78,14 @@ function truncate(value, max = MAX_TEXT_LENGTH) {
  * @param {{ json?: boolean }} options
  */
 async function callLLM(prompt, { json = false } = {}) {
-  const { geminiKey, openaiKey, provider } = await getSettings();
+  const { geminiKey, openaiKey, claudeKey, provider } = await getSettings();
+
+  if (provider === 'claude') {
+    if (!claudeKey) {
+      throw new Error('Claude API key is not set. Open the extension popup and add it under "API Settings".');
+    }
+    return callClaude(claudeKey, prompt, json);
+  }
 
   if (provider === 'openai') {
     if (!openaiKey) {
@@ -97,7 +153,10 @@ async function parseJsonResponse(response, providerName) {
   }
   if (!response.ok || data.error) {
     const message = data?.error?.message || `HTTP ${response.status}`;
-    if (/quota|billing|rate/i.test(message) || response.status === 429) {
+    if (response.status === 529) {
+      throw new Error(`${providerName} API is temporarily overloaded. Please try again shortly.`);
+    }
+    if (/quota|billing|rate|credit balance/i.test(message) || response.status === 429) {
       throw new Error(`${providerName} API quota/rate limit exceeded. Please try again later.`);
     }
     if (response.status === 401 || response.status === 403) {
